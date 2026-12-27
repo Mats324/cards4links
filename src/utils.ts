@@ -20,6 +20,18 @@ export function isImage(text: string): boolean {
   return imageRegex.test(text);
 }
 
+/**
+ * False for links that would run code inside Obsidian. Notes can come from
+ * other people; app links such as obsidian:// are fine.
+ */
+export function isSafeLink(url: string): boolean {
+  try {
+    return !/^(javascript|data|vbscript|blob):$/.test(new URL(url).protocol);
+  } catch {
+    return true;
+  }
+}
+
 /** Adds the scheme that `www.` URLs lack. */
 export function normalizeUrl(url: string): string {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;

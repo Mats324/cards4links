@@ -174,3 +174,28 @@ describe("writing without moving the page", () => {
     expect(press.defaultPrevented).toBe(true);
   });
 });
+
+describe("links that run code", () => {
+  const href = async (url: string) => {
+    const { root } = await renderCard(new FakeApp(), `url: ${JSON.stringify(url)}\ntitle: A`);
+    return root.querySelector(".cards4links-card")!.getAttribute("href");
+  };
+
+  it.each([
+    "javascript:alert(1)",
+    " JavaScript:alert(1)",
+    "java\nscript:alert(1)",
+    "\u0001javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:x",
+  ])("are not clickable: %j", async (url) => {
+    expect(await href(url)).toBeNull();
+  });
+
+  it.each(["https://a.com", "obsidian://open?vault=x", "mailto:a@b.c", "file:///c:/a.pdf"])(
+    "leave %s alone",
+    async (url) => {
+      expect(await href(url)).toBe(url);
+    }
+  );
+});

@@ -4,7 +4,7 @@ import type { ThumbnailPosition, CardView, CardTheme } from "./settings";
 import { EditorExtensions } from "./editor-extensions";
 import { AddLinksModal } from "./add-links-modal";
 import type { FetchedCards } from "./card-generator";
-import type { LinkMatch } from "./utils";
+import { isSafeLink, type LinkMatch } from "./utils";
 import {
   appendSections,
   findRenderedBlock,
@@ -363,7 +363,7 @@ export class CardProcessor {
 
     const card = container.createEl("a", {
       cls: "cards4links-card",
-      attr: { href: data.url },
+      attr: isSafeLink(String(data.url)) ? { href: String(data.url) } : {},
     });
 
     const main = card.createDiv({ cls: "cards4links-main" });

@@ -1136,6 +1136,13 @@ function isUrl(text) {
 function isImage(text) {
   return imageRegex.test(text);
 }
+function isSafeLink(url) {
+  try {
+    return !/^(javascript|data|vbscript|blob):$/.test(new URL(url).protocol);
+  } catch (e) {
+    return true;
+  }
+}
 function normalizeUrl(url) {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
 }
@@ -1916,7 +1923,7 @@ var CardProcessor = class {
     });
     const card = container.createEl("a", {
       cls: "cards4links-card",
-      attr: { href: data.url }
+      attr: isSafeLink(String(data.url)) ? { href: String(data.url) } : {}
     });
     const main = card.createDiv({ cls: "cards4links-main" });
     const titleRow = main.createDiv({ cls: "cards4links-title-row" });
