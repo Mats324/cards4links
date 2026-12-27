@@ -5,12 +5,13 @@ import {
   getManifest,
   deleteFiles,
   scanReferences,
-  getCacheFolderPath,
+  findCacheFolders,
   isExpired,
   CacheEntry,
 } from "./image-cache";
 
 interface DisplayRow {
+  folder: string;
   entry: CacheEntry;
   checked: boolean;
   referenced: boolean;
@@ -38,7 +39,6 @@ function fmtAge(iso: string): string {
 
 export class CacheCleanupModal extends Modal {
   private rows: DisplayRow[] = [];
-  private folder = "";
   private loading = true;
   private container!: HTMLElement;
 
@@ -64,22 +64,22 @@ export class CacheCleanupModal extends Modal {
   }
 
   private async loadData(): Promise<void> {
-    this.folder = getCacheFolderPath(
-      this.app.workspace.getActiveFile(),
-      this.plugin.settings.cacheLocation,
-      this.plugin.settings.cacheFolder
-    );
-
-    const manifest = await getManifest(this.app, this.folder);
+    const { cacheLocation, cacheFolder, cacheTTL } = this.plugin.settings;
     const refs = await scanReferences(this.app);
-    const ttl = this.plugin.settings.cacheTTL;
 
-    this.rows = manifest.files.map((entry) => ({
-      entry,
-      checked: false,
-      referenced: refs.has(entry.filename) || refs.has(`${this.folder}/${entry.filename}`),
-      expired: isExpired(entry, ttl),
-    }));
+    this.rows = [];
+    for (const folder of findCacheFolders(this.app, cacheLocation, cacheFolder)) {
+      const manifest = await getManifest(this.app, folder);
+      for (const entry of manifest.files) {
+        this.rows.push({
+          folder,
+          entry,
+          checked: false,
+          referenced: refs.has(entry.filename) || refs.has(`${folder}/${entry.filename}`),
+          expired: isExpired(entry, cacheTTL),
+        });
+      }
+    }
     this.loading = false;
   }
 
@@ -158,7 +158,10 @@ export class CacheCleanupModal extends Modal {
         row.checked = cb.checked;
       });
 
-      tr.createEl("td", { text: row.entry.filename });
+      tr.createEl("td", {
+        text: row.entry.filename,
+        attr: { title: `${row.folder}/${row.entry.filename}` },
+      });
 
       tr.createEl("td", { text: fmtSize(row.entry.size) });
 
@@ -190,10 +193,14 @@ export class CacheCleanupModal extends Modal {
       new Notice(t("notice.noFilesSelected"));
       return;
     }
-    const filenames = selected.map((r) => r.entry.filename);
-    await deleteFiles(this.app, this.folder, filenames);
+    for (const folder of new Set(selected.map((r) => r.folder))) {
+      const filenames = selected
+        .filter((r) => r.folder === folder)
+        .map((r) => r.entry.filename);
+      await deleteFiles(this.app, folder, filenames);
+    }
     this.rows = this.rows.filter((r) => !r.checked);
-    new Notice(t("notice.deletedFiles", { count: filenames.length }));
+    new Notice(t("notice.deletedFiles", { count: selected.length }));
     this.render();
   }
 

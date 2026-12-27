@@ -1,5 +1,5 @@
 import { Editor, EditorPosition } from "obsidian";
-import { linkLineRegex, lineUrlRegex } from "./utils";
+import { findBareUrls, linkLineRegex } from "./utils";
 
 interface WordBoundaries {
   start: { line: number; ch: number };
@@ -28,10 +28,9 @@ export class EditorExtensions {
 
   private static isCursorInRange(
     cursor: EditorPosition,
-    match: RegExpMatchArray
+    start: number,
+    end: number
   ): boolean {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
     return start <= cursor.ch && cursor.ch <= end;
   }
 
@@ -40,21 +39,21 @@ export class EditorExtensions {
     const lineText = editor.getLine(cursor.line);
 
     for (const match of lineText.matchAll(linkLineRegex)) {
-      if (this.isCursorInRange(cursor, match)) {
-        const startCh = match.index ?? 0;
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (this.isCursorInRange(cursor, start, end)) {
         return {
-          start: { line: cursor.line, ch: startCh },
-          end: { line: cursor.line, ch: startCh + match[0].length },
+          start: { line: cursor.line, ch: start },
+          end: { line: cursor.line, ch: end },
         };
       }
     }
 
-    for (const match of lineText.matchAll(lineUrlRegex)) {
-      if (this.isCursorInRange(cursor, match)) {
-        const startCh = match.index ?? 0;
+    for (const { start, end } of findBareUrls(lineText)) {
+      if (this.isCursorInRange(cursor, start, end)) {
         return {
-          start: { line: cursor.line, ch: startCh },
-          end: { line: cursor.line, ch: startCh + match[0].length },
+          start: { line: cursor.line, ch: start },
+          end: { line: cursor.line, ch: end },
         };
       }
     }

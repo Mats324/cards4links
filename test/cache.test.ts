@@ -1,0 +1,129 @@
+import type { TFile as ObsidianFile } from "obsidian";
+import { describe, expect, it } from "vitest";
+import { CacheCleanupModal } from "../src/cache-cleanup-modal";
+import { CardProcessor } from "../src/card-processor";
+import { getCacheFolderPath } from "../src/image-cache";
+import type Cards4Links from "../src/main";
+import { FakeApp, flush, makePlugin, renderCard } from "./mocks/fakes";
+import { TFile, requestUrl } from "./mocks/obsidian";
+
+const REMOTE = "https://aaa.com/i.png";
+const OLD = "2020-01-01T00:00:00.000Z";
+
+async function show(app: FakeApp, imageLocal: string): Promise<HTMLElement> {
+  const { root } = await renderCard(
+    app,
+    `url: https://aaa.com\ntitle: A\nimage: ${REMOTE}\nimageLocal: ${imageLocal}`,
+    { cacheImages: true, cacheLocation: "note-relative" }
+  );
+  return root;
+}
+const thumbnail = (root: HTMLElement) =>
+  root.querySelector<HTMLImageElement>(".cards4links-thumbnail");
+
+describe("cached card image", () => {
+  it("is shown instead of the remote one", async () => {
+    const app = new FakeApp();
+    app.addManifest("My Notes/cache", ["i.png"]);
+    const root = await show(app, "My Notes/cache/i.png");
+    expect(thumbnail(root)?.getAttribute("src")).toBe("app://My Notes/cache/i.png");
+    expect(requestUrl).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the remote image when the file is missing", async () => {
+    const root = await show(new FakeApp(), "cache/i.png");
+    expect(thumbnail(root)?.getAttribute("src")).toBe(REMOTE);
+  });
+
+  it("ends on the placeholder when local and remote both fail", async () => {
+    const app = new FakeApp();
+    app.addManifest("cache", ["i.png"]);
+    const root = await show(app, "cache/i.png");
+    thumbnail(root)!.dispatchEvent(new Event("error"));
+    expect(thumbnail(root)?.getAttribute("src")).toBe(REMOTE);
+    thumbnail(root)!.dispatchEvent(new Event("error"));
+    expect(thumbnail(root)).toBeNull();
+    expect(root.querySelector(".cards4links-img-placeholder")).not.toBeNull();
+  });
+
+  it("refreshes expired files in the card's folder, not the active note's", async () => {
+    const app = new FakeApp();
+    app.activeFile = new TFile("Other/b.md");
+    app.addManifest("Notes/cards4links-cache", ["i.png", "j.png"], OLD);
+    requestUrl.mockResolvedValue({ arrayBuffer: new ArrayBuffer(1) });
+    await Promise.all([
+      show(app, "Notes/cards4links-cache/i.png"),
+      show(app, "Notes/cards4links-cache/j.png"),
+    ]);
+    await flush();
+    expect(app.files.get("Notes/cards4links-cache/i.png")).toBe("refreshed");
+    expect(app.files.get("Notes/cards4links-cache/_manifest.json")).not.toContain(OLD);
+    expect([...app.files.keys()].some((p) => p.startsWith("Other/"))).toBe(false);
+  });
+});
+
+it("resolves per-note cache folders, vault root included", () => {
+  const folder = (path: string) =>
+    getCacheFolderPath(new TFile(path) as unknown as ObsidianFile, "note-relative", "cache");
+  expect(folder("a.md")).toBe("cache");
+  expect(folder("My Notes/a.md")).toBe("My Notes/cache");
+});
+
+describe("cache cleanup", () => {
+  async function open(app: FakeApp, cacheLocation: "note-relative" | "vault-absolute") {
+    const plugin = makePlugin(app, { cacheLocation, cacheFolder: "cache" });
+    const modal = new CacheCleanupModal(app.asApp(), plugin as unknown as Cards4Links);
+    await modal.onOpen();
+    const button = (text: string) =>
+      [...modal.contentEl.querySelectorAll("button")].find((b) => b.textContent === text);
+    return { modal, button };
+  }
+
+  it("does not flag files in use when their path has spaces", async () => {
+    const app = new FakeApp();
+    app.addManifest("My Notes/cache", ["plain.png", "quoted.png", "unused.png"]);
+    app.files.set(
+      "My Notes/a.md",
+      'imageLocal: My Notes/cache/plain.png\nimageLocal: "My Notes/cache/quoted.png"\n'
+    );
+    app.activeFile = new TFile("My Notes/a.md");
+    const { button } = await open(app, "note-relative");
+    button("Select orphans")!.click();
+    button("Delete selected")!.click();
+    await flush();
+    expect(app.trashed).toEqual(["My Notes/cache/unused.png"]);
+  });
+
+  it("covers every note's cache whichever note is active", async () => {
+    const app = new FakeApp();
+    app.activeFile = new TFile("Elsewhere/c.md");
+    app.addManifest("One/cache", ["same.png"]);
+    app.addManifest("Two/cache", ["same.png"]);
+    app.addManifest("Two/not-a-cache", ["other.png"]);
+    app.files.set("One/a.md", "imageLocal: One/cache/same.png");
+    const { modal, button } = await open(app, "note-relative");
+    expect(modal.contentEl.querySelectorAll(".cards4links-cache-row")).toHaveLength(2);
+    button("Select orphans")!.click();
+    button("Delete selected")!.click();
+    await flush();
+    expect(app.trashed).toEqual(["Two/cache/same.png"]);
+    expect(app.files.get("One/cache/_manifest.json")).toContain("same.png");
+  });
+
+  it("only touches the configured folder in vault mode", async () => {
+    const app = new FakeApp();
+    app.addManifest("cache", ["a.png"]);
+    app.addManifest("One/cache", ["b.png"]);
+    const { modal } = await open(app, "vault-absolute");
+    expect(modal.contentEl.querySelectorAll(".cards4links-cache-row")).toHaveLength(1);
+  });
+});
+
+it("forces the theme on the actions bar too", () => {
+  const root = document.createElement("div");
+  new CardProcessor(new FakeApp().asApp(), "right", "card", "dark").run(
+    "url: https://aaa.com\ntitle: A",
+    root
+  );
+  expect(root.querySelector(".cards4links-actions-bar")?.getAttribute("data-theme")).toBe("dark");
+});

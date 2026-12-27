@@ -37,6 +37,8 @@ const en = {
   "notice.fetchFailedAll": "Cards4Links: couldn't fetch any link metadata",
   "notice.createdCarousel":
     "Cards4Links: created carousel with {count} cards",
+  "notice.linksNotFetched":
+    "Cards4Links: couldn't fetch {count} link(s), left as plain links",
 
   "notice.urlCopied": "URL copied to clipboard",
   "notice.cannotEditReading": "Cards4Links: cannot edit in Reading view",
@@ -52,6 +54,16 @@ const en = {
   "label.watched": "Watched",
   "label.read": "Read",
 
+  "aria.addLinks": "Add links to the carousel",
+  "aria.turnIntoCarousel": "Add links and turn into a carousel",
+  "aria.removeCard": "Remove this card from the carousel",
+  "modal.addLinksTitle": "Add links",
+  "modal.links": "Links",
+  "modal.linksDesc": "One or more URLs or markdown links. They are added at the end of the carousel.",
+  "ui.add": "Add",
+  "ui.adding": "Adding...",
+  "notice.noLinks": "Cards4Links: no valid link found",
+  "notice.linksNotAdded": "Cards4Links: couldn't fetch {count} link(s), not added",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -221,6 +233,8 @@ const it: Translations = {
     "Cards4Links: impossibile recuperare i metadati di alcun link",
   "notice.createdCarousel":
     "Cards4Links: carosello creato con {count} card",
+  "notice.linksNotFetched":
+    "Cards4Links: impossibile recuperare {count} link, lasciati come link semplici",
 
   "notice.urlCopied": "URL copiato negli appunti",
   "notice.cannotEditReading": "Cards4Links: impossibile modificare in Visualizzazione Lettura",
@@ -236,6 +250,16 @@ const it: Translations = {
   "label.watched": "Visto",
   "label.read": "Letto",
 
+  "aria.addLinks": "Aggiungi link al carosello",
+  "aria.turnIntoCarousel": "Aggiungi link e trasforma in carosello",
+  "aria.removeCard": "Rimuovi questa card dal carosello",
+  "modal.addLinksTitle": "Aggiungi link",
+  "modal.links": "Link",
+  "modal.linksDesc": "Uno o più URL o link markdown. Vengono aggiunti in fondo al carosello.",
+  "ui.add": "Aggiungi",
+  "ui.adding": "Aggiunta in corso...",
+  "notice.noLinks": "Cards4Links: nessun link valido trovato",
+  "notice.linksNotAdded": "Cards4Links: impossibile recuperare {count} link, non aggiunti",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",

@@ -1,4 +1,4 @@
-import { App, TFile, TFolder, requestUrl } from "obsidian";
+import { App, TFile, TFolder, normalizePath, requestUrl } from "obsidian";
 import type { CacheLocation } from "./settings";
 
 export interface CacheEntry {
@@ -33,15 +33,12 @@ export async function downloadImage(url: string): Promise<ArrayBuffer> {
 }
 
 export function getCacheFolderPath(
-  activeFile: TFile | null,
+  noteFile: TFile | null,
   location: CacheLocation,
   folderName: string
 ): string {
-  if (location === "note-relative" && activeFile) {
-    const parent = activeFile.parent;
-    return parent ? `${parent.path}/${folderName}` : folderName;
-  }
-  return folderName;
+  const parent = location === "note-relative" ? noteFile?.parent : null;
+  return normalizePath(parent ? `${parent.path}/${folderName}` : folderName);
 }
 
 export async function ensureFolder(app: App, path: string): Promise<void> {
@@ -52,31 +49,57 @@ export async function ensureFolder(app: App, path: string): Promise<void> {
 
 const MANIFEST_FILE = "_manifest.json";
 
-export async function getManifest(app: App, folder: string): Promise<Manifest> {
-  const file = app.vault.getAbstractFileByPath(`${folder}/${MANIFEST_FILE}`);
-  if (!file || !(file instanceof TFile)) {
-    return { version: 1, files: [] };
-  }
+function parseManifest(content: string): Manifest {
   try {
-    const content = await app.vault.read(file);
-    return JSON.parse(content) as Manifest;
+    const manifest = JSON.parse(content) as Manifest | null;
+    if (manifest && Array.isArray(manifest.files)) return manifest;
   } catch {
-    return { version: 1, files: [] };
+    // Unreadable manifest: start over with an empty one
   }
+  return { version: 1, files: [] };
 }
 
-export async function saveManifest(
+export async function getManifest(app: App, folder: string): Promise<Manifest> {
+  const file = app.vault.getAbstractFileByPath(`${folder}/${MANIFEST_FILE}`);
+  if (!(file instanceof TFile)) return { version: 1, files: [] };
+  return parseManifest(await app.vault.read(file));
+}
+
+/** Folders to manage: the configured one, or every per-note cache folder. */
+export function findCacheFolders(
+  app: App,
+  location: CacheLocation,
+  folderName: string
+): string[] {
+  const configured = normalizePath(folderName);
+  if (location !== "note-relative") return [configured];
+
+  const suffix = `/${configured}/${MANIFEST_FILE}`;
+  return app.vault
+    .getFiles()
+    .filter((file) => `/${file.path}`.endsWith(suffix))
+    .map((file) => file.path.slice(0, -(MANIFEST_FILE.length + 1)))
+    .sort();
+}
+
+/** Edits the manifest atomically: several cards can refresh at once. */
+async function updateManifest(
   app: App,
   folder: string,
-  manifest: Manifest
+  update: (files: CacheEntry[]) => CacheEntry[]
 ): Promise<void> {
   const path = `${folder}/${MANIFEST_FILE}`;
+  const apply = (content: string): string => {
+    const manifest = parseManifest(content);
+    manifest.files = update(manifest.files);
+    return JSON.stringify(manifest, null, 2);
+  };
+
   const existing = app.vault.getAbstractFileByPath(path);
-  const content = JSON.stringify(manifest, null, 2);
-  if (existing && existing instanceof TFile) {
-    await app.vault.modify(existing, content);
+  if (existing instanceof TFile) {
+    await app.vault.process(existing, apply);
   } else {
-    await app.vault.create(path, content);
+    await app.vault.create(path, apply(""));
   }
 }
 
@@ -85,14 +108,11 @@ export async function addToManifest(
   folder: string,
   entry: CacheEntry
 ): Promise<void> {
-  const manifest = await getManifest(app, folder);
-  const idx = manifest.files.findIndex((f) => f.filename === entry.filename);
-  if (idx >= 0) {
-    manifest.files[idx] = entry;
-  } else {
-    manifest.files.push(entry);
-  }
-  await saveManifest(app, folder, manifest);
+  await updateManifest(app, folder, (files) => {
+    const idx = files.findIndex((f) => f.filename === entry.filename);
+    if (idx < 0) return [...files, entry];
+    return files.map((f, i) => (i === idx ? entry : f));
+  });
 }
 
 export async function removeFromManifest(
@@ -100,11 +120,9 @@ export async function removeFromManifest(
   folder: string,
   filenames: string[]
 ): Promise<void> {
-  const manifest = await getManifest(app, folder);
-  manifest.files = manifest.files.filter(
-    (f) => !filenames.includes(f.filename)
+  await updateManifest(app, folder, (files) =>
+    files.filter((f) => !filenames.includes(f.filename))
   );
-  await saveManifest(app, folder, manifest);
 }
 
 export async function deleteFiles(
@@ -123,13 +141,22 @@ export async function deleteFiles(
   await removeFromManifest(app, folder, filenames);
 }
 
-export async function resolveResourceUrl(
-  app: App,
-  localPath: string
-): Promise<string | null> {
-  const file = app.vault.getAbstractFileByPath(localPath);
+export function resolveResourceUrl(app: App, localPath: string): string | null {
+  const file = app.vault.getAbstractFileByPath(normalizePath(localPath));
   if (!file || !(file instanceof TFile)) return null;
   return app.vault.getResourcePath(file);
+}
+
+/** Reads a YAML scalar that may be quoted; paths can contain spaces. */
+function unquote(value: string): string {
+  if (/^".*"$/.test(value)) {
+    try {
+      return JSON.parse(value) as string;
+    } catch {
+      return value.slice(1, -1);
+    }
+  }
+  return /^'.*'$/.test(value) ? value.slice(1, -1).replace(/''/g, "'") : value;
 }
 
 export async function scanReferences(app: App): Promise<Set<string>> {
@@ -137,10 +164,10 @@ export async function scanReferences(app: App): Promise<Set<string>> {
   const files = app.vault.getMarkdownFiles();
   for (const file of files) {
     const content = await app.vault.cachedRead(file);
-    const regex = /imageLocal:\s*(\S+)/g;
+    const regex = /imageLocal:[ \t]*(\S.*)/g;
     let match;
     while ((match = regex.exec(content)) !== null) {
-      refs.add(match[1]);
+      refs.add(normalizePath(unquote(match[1].trim())));
     }
   }
   return refs;

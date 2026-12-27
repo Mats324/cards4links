@@ -48,6 +48,12 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
 ### Carousel
 Select 2+ URLs and run **"Create carousel from selected URLs"** (`Ctrl+Shift+C`) to generate a scrollable card carousel.
 
+Edit it from the buttons above each card:
+- **+** adds one or more links at the end. On a single card, it turns the card into a carousel.
+- **Trash** removes the card. When only one is left, it goes back to being a single card.
+
+Links that can't be fetched are never lost: they stay in the note, or in the window for another try.
+
 ![Carousel](assets/Carousel.gif)
 
 
@@ -66,7 +72,7 @@ Select 2+ URLs and run **"Create carousel from selected URLs"** (`Ctrl+Shift+C`)
 
 > **Requires Obsidian 1.13.0 or later.**
 
-### From Obsidian Community Store (pending)
+### From Obsidian Community Store
 1. Open Obsidian Settings → Community Plugins
 2. Browse → Search "Cards4Links"
 3. Install & Enable

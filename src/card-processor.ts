@@ -1,13 +1,24 @@
-import { App, MarkdownView, Modal, Notice, Setting, TFile, parseYaml } from "obsidian";
+import { App, MarkdownSectionInformation, MarkdownView, Modal, Notice, Setting, TFile, normalizePath, parseYaml } from "obsidian";
 import { LinkMetadata, ContentType } from "./metadata-parser";
-import type { ThumbnailPosition, CardView, CardTheme, CacheLocation } from "./settings";
+import type { ThumbnailPosition, CardView, CardTheme } from "./settings";
 import { EditorExtensions } from "./editor-extensions";
+import { AddLinksModal } from "./add-links-modal";
+import type { FetchedCards } from "./card-generator";
+import type { LinkMatch } from "./utils";
+import {
+  appendSections,
+  findRenderedBlock,
+  formatCardBlock,
+  joinSections,
+  removeSection,
+  setField,
+  splitSections,
+} from "./card-block";
 import { t } from "./i18n";
 import {
   resolveResourceUrl,
   getManifest,
   isExpired,
-  getCacheFolderPath,
   ensureFolder,
   downloadImage,
   addToManifest,
@@ -51,9 +62,15 @@ class NoRequiredParamsError extends Error {
   }
 }
 
+export interface CardSource {
+  fetch(links: LinkMatch[]): Promise<FetchedCards>;
+  onCreated(count: number): void;
+}
+
 export class CardProcessor {
   private source: string = "";
   private sections: string[] = [];
+  private getSection: () => MarkdownSectionInformation | null = () => null;
 
   constructor(
     private app: App,
@@ -61,16 +78,19 @@ export class CardProcessor {
     private defaultView: CardView = "card",
     private theme: CardTheme = "default",
     private cacheImages = false,
-    private cacheFolder = "cards4links-cache",
-    private cacheLocation: CacheLocation = "vault-absolute",
     private cacheTTL = 30,
-    private enableWatched = true
+    private enableWatched = true,
+    private cardSource?: CardSource
   ) {}
 
-  run(source: string, el: HTMLElement): void {
+  run(
+    source: string,
+    el: HTMLElement,
+    getSection?: () => MarkdownSectionInformation | null
+  ): void {
+    if (getSection) this.getSection = getSection;
     this.source = source;
-    const raw = source.split(/\n-{3,}\n/).map(s => s.trim());
-    this.sections = raw.length > 1 ? raw : [source];
+    this.sections = splitSections(source);
 
     if (this.sections.length <= 1) {
       try {
@@ -193,6 +213,7 @@ export class CardProcessor {
       host: yaml.host,
       favicon: yaml.favicon,
       image: yaml.image,
+      imageLocal: yaml.imageLocal,
       watched: yaml.watched === true,
       view: yaml.view ?? "card",
       contentType: detectContentType(yaml.host),
@@ -210,7 +231,10 @@ export class CardProcessor {
     const needsUpgrade = !/^view:/m.test(sectionSource);
 
     // Actions bar
-    const actionsBar = createDiv({ cls: "cards4links-actions-bar" });
+    const actionsBar = createDiv({
+      cls: "cards4links-actions-bar",
+      attr: { "data-theme": this.theme },
+    });
     if (!isGroup) {
       actionsBar.classList.add("cards4links-actions-bar-float");
     }
@@ -228,14 +252,9 @@ export class CardProcessor {
       );
       upgradeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        container.dataset.view = isGroup ? "carousel" : this.defaultView;
-        const oldSource = this.source;
-        const newSections = [...this.sections];
-        newSections[cardIndex] = newSections[cardIndex] + `\nview: ${isGroup ? "carousel" : this.defaultView}`;
-        const newSource = newSections.join("\n---\n");
-        this.replaceBlock(oldSource, newSource);
-        this.sections = newSections;
-        this.source = newSource;
+        const newView = isGroup ? "carousel" : this.defaultView;
+        if (!this.updateCardBlock(cardIndex, "view", newView)) return;
+        container.dataset.view = newView;
         upgradeBtn.remove();
       });
     }
@@ -263,8 +282,8 @@ export class CardProcessor {
         e.stopPropagation();
         const currentView = (container.dataset.view as CardView) || "card";
         const next = viewCycle[(viewCycle.indexOf(currentView) + 1) % viewCycle.length];
+        if (!this.updateCardBlock(cardIndex, "view", next)) return;
         container.dataset.view = next;
-        this.updateCardBlock(cardIndex, "view", next);
       });
     }
 
@@ -290,6 +309,7 @@ export class CardProcessor {
         e.stopPropagation();
         const currentlyWatched = container.dataset.watched === "true";
         const newWatched = !currentlyWatched;
+        if (!this.updateCardBlock(cardIndex, "watched", newWatched)) return;
         container.dataset.watched = newWatched ? "true" : "false";
         watchToggleBtn.empty();
         watchToggleBtn.appendChild(newWatched ? checkedSvg.cloneNode(true) : uncheckedSvg.cloneNode(true));
@@ -297,9 +317,10 @@ export class CardProcessor {
           "aria-label",
           newWatched ? t("aria.markUnread") : t("aria.markAs", { label })
         );
-        this.updateCardBlock(cardIndex, "watched", newWatched);
       });
     }
+
+    this.addCarouselButtons(actionsBar, cardIndex, isGroup);
 
     // Container
     const container = createDiv({
@@ -379,35 +400,86 @@ export class CardProcessor {
     }
   }
 
+  private addCarouselButtons(
+    actionsBar: HTMLElement,
+    cardIndex: number,
+    isGroup: boolean
+  ): void {
+    const { cardSource } = this;
+    if (cardSource) {
+      const addBtn = actionsBar.createEl("button", {
+        cls: "cards4links-add-links clickable-icon",
+        attr: { "aria-label": t(isGroup ? "aria.addLinks" : "aria.turnIntoCarousel") },
+      });
+      addBtn.appendChild(
+        createSvgIcon("0 0 24 24", 14,
+          ["path", { d: "M12 5v14M5 12h14", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round" }]
+        )
+      );
+      addBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        new AddLinksModal(this.app, (links) => this.addLinks(cardSource, links)).open();
+      });
+    }
+
+    if (isGroup) {
+      const removeBtn = actionsBar.createEl("button", {
+        cls: "cards4links-remove-card clickable-icon",
+        attr: { "aria-label": t("aria.removeCard") },
+      });
+      removeBtn.appendChild(
+        createSvgIcon("0 0 24 24", 14,
+          ["path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }]
+        )
+      );
+      removeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const singleView = this.defaultView === "carousel" ? "card" : this.defaultView;
+        this.writeSections(removeSection(this.sections, cardIndex, singleView));
+      });
+    }
+  }
+
+  /** Returns the links still to be added: the ones that failed. */
+  private async addLinks(
+    cardSource: CardSource,
+    links: LinkMatch[]
+  ): Promise<LinkMatch[]> {
+    const { sections, failed } = await cardSource.fetch(links);
+    if (sections.length > 0) {
+      if (!this.writeSections(appendSections(this.sections, sections))) return links;
+      cardSource.onCreated(sections.length);
+    }
+    if (failed.length > 0) {
+      new Notice(t("notice.linksNotAdded", { count: failed.length }));
+    }
+    return failed;
+  }
+
   private renderImage(card: HTMLElement, data: LinkMetadata, cardIndex: number): void {
-    const tryLocal = data.imageLocal && this.cacheImages;
-    const doRender = (src: string) => {
+    const doRender = (src: string, fallback?: string) => {
       const img = card.createEl("img", {
         cls: "cards4links-thumbnail",
         attr: { src, draggable: "false" },
       });
       img.addEventListener("error", () => {
-        if (tryLocal && data.image) {
-          img.remove();
-          doRender(data.image);
+        img.remove();
+        if (fallback) {
+          doRender(fallback);
           return;
         }
-        img.remove();
         this.createImagePlaceholder(card, cardIndex, data.image);
       });
     };
 
-    if (tryLocal) {
-      void resolveResourceUrl(this.app, data.imageLocal!).then((url) => {
-        if (url) {
-          doRender(url);
-          void this.checkTtl(data);
-        } else if (data.image) {
-          doRender(data.image);
-        } else {
-          this.createImagePlaceholder(card, cardIndex);
-        }
-      });
+    const localUrl =
+      data.imageLocal && this.cacheImages
+        ? resolveResourceUrl(this.app, data.imageLocal)
+        : null;
+
+    if (localUrl) {
+      doRender(localUrl, data.image);
+      void this.checkTtl(data);
     } else if (data.image) {
       doRender(data.image);
     }
@@ -415,28 +487,26 @@ export class CardProcessor {
 
   private async checkTtl(data: LinkMetadata): Promise<void> {
     if (!data.imageLocal || this.cacheTTL <= 0 || !data.image) return;
-    const folder = getCacheFolderPath(
-      this.app.workspace.getActiveFile(),
-      this.cacheLocation,
-      this.cacheFolder
-    );
+    // The manifest sits next to the image, whichever note is active
+    const imagePath = normalizePath(data.imageLocal);
+    const slash = imagePath.lastIndexOf("/");
+    const folder = imagePath.slice(0, Math.max(slash, 0));
+    const filename = imagePath.slice(slash + 1);
     const manifest = await getManifest(this.app, folder);
-    const pathParts = data.imageLocal.split("/");
-    const filename = pathParts[pathParts.length - 1];
     const entry = manifest.files.find((f) => f.filename === filename);
     if (!entry) return;
     if (!isExpired(entry, this.cacheTTL)) return;
 
     try {
       const buffer = await downloadImage(data.image);
-      const file = this.app.vault.getAbstractFileByPath(data.imageLocal);
+      const file = this.app.vault.getAbstractFileByPath(imagePath);
       if (file instanceof TFile) {
         await this.app.vault.modifyBinary(file, buffer);
       } else {
         await ensureFolder(this.app, folder);
-        await this.app.vault.createBinary(data.imageLocal, buffer);
+        await this.app.vault.createBinary(imagePath, buffer);
       }
-      const tf = this.app.vault.getAbstractFileByPath(data.imageLocal);
+      const tf = this.app.vault.getAbstractFileByPath(imagePath);
       await addToManifest(this.app, folder, {
         filename,
         originalUrl: data.image,
@@ -516,68 +586,50 @@ export class CardProcessor {
     cardIndex: number,
     field: "watched" | "view" | "image" | "description",
     value: boolean | string
-  ): void {
-    const section = this.sections[cardIndex];
-    const fieldRegex = new RegExp(`^${field}:.*$`, "m");
-    const newSection = fieldRegex.test(section)
-      ? section.replace(fieldRegex, `${field}: ${value}`)
-      : section + `\n${field}: ${value}`;
-
+  ): boolean {
     const newSections = [...this.sections];
-    newSections[cardIndex] = newSection;
-    const newSource = newSections.join("\n---\n");
-    const oldSource = this.source;
+    newSections[cardIndex] = setField(newSections[cardIndex], field, value);
+    return this.writeSections(newSections);
+  }
 
-    this.replaceBlock(oldSource, newSource);
+  private writeSections(newSections: string[]): boolean {
+    const newSource = joinSections(newSections);
+
+    if (!this.replaceBlock(this.source, newSource)) return false;
 
     this.sections = newSections;
     this.source = newSource;
+    return true;
   }
 
-  private replaceBlock(oldSource: string, newSource: string): void {
+  private replaceBlock(oldSource: string, newSource: string): boolean {
     const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!markdownView) {
       new Notice(t("notice.cannotEditReading"));
-      return;
+      return false;
     }
     const editor = markdownView.editor;
-    if (!editor) {
-      return;
-    }
+    if (!editor) return false;
 
     const text = editor.getValue();
-    const blockRegex = /```cardlink\s*\n([\s\S]*?)```/g;
-    let match;
-    while ((match = blockRegex.exec(text)) !== null) {
-      const blockContent = match[1];
-      if (blockContent.replace(/\r\n/g, "\n").trimEnd() !== oldSource.replace(/\r\n/g, "\n").trimEnd()) continue;
-
-      // Detect > prefix for callout blocks
-      const lines = blockContent.split('\n');
-      const hasPrefix = lines.some(l => l.trim() && l.startsWith('> '));
-
-      const finalContent = hasPrefix
-        ? newSource.split('\n').map(l => '> ' + l).join('\n')
-        : newSource;
-
-      const startPos = EditorExtensions.posFromIndex(text, match.index);
-      const endPos = EditorExtensions.posFromIndex(
-        text,
-        match.index + match[0].length
-      );
-
-      try {
-        editor.replaceRange(
-          `\`\`\`cardlink\n${finalContent}\n\`\`\``,
-          startPos,
-          endPos
-        );
-      } catch (e) {
-        console.error("Cards4Links: failed to update code block", e);
-        new Notice(t("notice.errorUpdatingCard"));
-      }
-      break;
+    const block = findRenderedBlock(text, oldSource, this.getSection());
+    if (!block) {
+      new Notice(t("notice.errorUpdatingCard"));
+      return false;
     }
+
+    try {
+      editor.replaceRange(
+        formatCardBlock(block, newSource),
+        EditorExtensions.posFromIndex(text, block.start),
+        EditorExtensions.posFromIndex(text, block.end)
+      );
+    } catch (e) {
+      console.error("Cards4Links: failed to update code block", e);
+      new Notice(t("notice.errorUpdatingCard"));
+      return false;
+    }
+    return true;
   }
 
   private renderError(error: Error): HTMLElement {

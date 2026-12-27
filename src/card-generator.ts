@@ -1,6 +1,8 @@
 import { App, Editor, Notice, TFile, requestUrl } from "obsidian";
 import { MetadataParser, LinkMetadata } from "./metadata-parser";
 import { EditorExtensions } from "./editor-extensions";
+import { LinkMatch, normalizeUrl } from "./utils";
+import { joinSections } from "./card-block";
 import type { CardView, CacheLocation } from "./settings";
 import { t } from "./i18n";
 import {
@@ -10,6 +12,12 @@ import {
   ensureFolder,
   addToManifest,
 } from "./image-cache";
+
+export interface FetchedCards {
+  /** One cardlink section per link that could be fetched. */
+  sections: string[];
+  failed: LinkMatch[];
+}
 
 export class CardGenerator {
   constructor(
@@ -24,78 +32,91 @@ export class CardGenerator {
 
   async convert(url: string): Promise<void> {
     const selectedText = this.editor.getSelection();
-    const placeholderId = this.randomId();
-    const placeholder = `[Fetching Data#${placeholderId}](${url})`;
+    const sourceFile = this.app?.workspace.getActiveFile() ?? null;
+    const placeholder = `[Fetching Data#${this.randomId()}](${url})`;
 
     this.editor.replaceSelection(placeholder);
     new Notice(t("notice.fetchingMetadata"));
 
-    const metadata = await this.fetchMetadata(url);
-    if (metadata && this.cacheImages && metadata.image && this.app) {
-      await this.cacheImage(metadata);
-    }
-    const text = this.editor.getValue();
-    const start = text.indexOf(placeholder);
-
-    if (start < 0) {
-      console.warn(
-        `Cards4Links: could not find placeholder "${placeholder}" in editor, bailing out; url ${url}`
-      );
-      return;
-    }
-
-    const end = start + placeholder.length;
-    const startPos = EditorExtensions.posFromIndex(text, start);
-    const endPos = EditorExtensions.posFromIndex(text, end);
-
+    const metadata = await this.fetchMetadata(normalizeUrl(url));
     if (!metadata) {
       new Notice(t("notice.fetchFailed"));
-      this.editor.replaceRange(selectedText || url, startPos, endPos);
+      this.replacePlaceholder(placeholder, selectedText || url);
       return;
     }
 
-    this.editor.replaceRange(this.generateCodeBlock(metadata), startPos, endPos);
-    this.onCardsCreated?.(1);
+    if (this.cacheImages && metadata.image && this.app) {
+      await this.cacheImage(metadata, sourceFile);
+    }
+    if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata))) {
+      this.onCardsCreated?.(1);
+    }
   }
 
-  async convertGroup(urls: string[]): Promise<void> {
-    if (urls.length < 2) {
+  /**
+   * Replaces the selected links with a carousel. With no selection the carousel
+   * is inserted at the cursor and the links stay where they are in the note.
+   */
+  async convertGroup(links: LinkMatch[]): Promise<void> {
+    if (links.length < 2) {
       new Notice(t("notice.selectTwoUrls"));
       return;
     }
 
     const selectedText = this.editor.getSelection();
-    const placeholderId = this.randomId();
-    const placeholder = `[Fetching Data#${placeholderId}](${urls.length} links)`;
+    const sourceFile = this.app?.workspace.getActiveFile() ?? null;
+    const placeholder = `[Fetching Data#${this.randomId()}](${links.length} links)`;
 
     this.editor.replaceSelection(placeholder);
-    new Notice(t("notice.fetchingMetadataGroup", { count: urls.length }));
+    new Notice(t("notice.fetchingMetadataGroup", { count: links.length }));
 
-    const results = await Promise.allSettled(
-      urls.map((url) => this.fetchMetadata(url))
-    );
+    const { sections, failed } = await this.fetchCards(links, sourceFile);
 
-    const metadataList: LinkMetadata[] = [];
-    for (const r of results) {
-      if (r.status === "fulfilled" && r.value) {
-        metadataList.push(r.value);
-      }
-    }
-
-    if (metadataList.length === 0) {
+    if (sections.length === 0) {
       new Notice(t("notice.fetchFailedAll"));
-      this.editor.replaceSelection(selectedText || urls.join("\n"));
+      this.replacePlaceholder(placeholder, selectedText);
       return;
     }
+
+    let content = "\n```cardlink\n" + joinSections(sections) + "\n```\n";
+    if (selectedText && failed.length > 0) {
+      content += failed.map((link) => link.raw).join("\n") + "\n";
+    }
+    if (!this.replacePlaceholder(placeholder, content)) return;
+
+    this.onCardsCreated?.(sections.length);
+
+    new Notice(t("notice.createdCarousel", { count: sections.length }));
+    if (failed.length > 0) {
+      new Notice(t("notice.linksNotFetched", { count: failed.length }));
+    }
+  }
+
+  /** Fetches links as carousel sections, without touching the note. */
+  async fetchCards(
+    links: LinkMatch[],
+    sourceFile: TFile | null
+  ): Promise<FetchedCards> {
+    const results = await Promise.all(
+      links.map((link) => this.fetchMetadata(normalizeUrl(link.url)))
+    );
+    const metadataList = results.filter((r): r is LinkMetadata => r !== undefined);
 
     if (this.cacheImages && this.app) {
       for (const md of metadataList) {
         if (md.image) {
-          await this.cacheImage(md);
+          await this.cacheImage(md, sourceFile);
         }
       }
     }
 
+    return {
+      sections: metadataList.map((md) => this.generateSection(md, "carousel")),
+      failed: links.filter((_, i) => results[i] === undefined),
+    };
+  }
+
+  private replacePlaceholder(placeholder: string, content: string): boolean {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
 
@@ -103,55 +124,30 @@ export class CardGenerator {
       console.warn(
         `Cards4Links: could not find placeholder "${placeholder}" in editor`
       );
-      return;
+      return false;
     }
 
-    const end = start + placeholder.length;
-    const startPos = EditorExtensions.posFromIndex(text, start);
-    const endPos = EditorExtensions.posFromIndex(text, end);
-
     this.editor.replaceRange(
-      this.generateGroupCodeBlock(metadataList),
-      startPos,
-      endPos
+      content,
+      EditorExtensions.posFromIndex(text, start),
+      EditorExtensions.posFromIndex(text, start + placeholder.length)
     );
-
-    this.onCardsCreated?.(metadataList.length);
-
-    new Notice(t("notice.createdCarousel", { count: metadataList.length }));
+    return true;
   }
 
   private generateCodeBlock(md: LinkMetadata): string {
-    const lines = ["\n```cardlink"];
-    lines.push(`url: ${md.url}`);
-    lines.push(`title: "${md.title}"`);
+    return "\n```cardlink\n" + this.generateSection(md, this.defaultView) + "\n```\n";
+  }
+
+  private generateSection(md: LinkMetadata, view: CardView): string {
+    const lines = [`url: ${md.url}`, `title: "${md.title}"`];
     if (md.description) lines.push(`description: "${md.description}"`);
     if (md.host) lines.push(`host: ${md.host}`);
     if (md.favicon) lines.push(`favicon: ${md.favicon}`);
     if (md.image) lines.push(`image: ${md.image}`);
-    if (md.imageLocal) lines.push(`imageLocal: ${md.imageLocal}`);
-    lines.push(`watched: false`);
-    lines.push(`view: ${this.defaultView}`);
-    lines.push("```\n");
+    if (md.imageLocal) lines.push(`imageLocal: ${JSON.stringify(md.imageLocal)}`);
+    lines.push("watched: false", `view: ${view}`);
     return lines.join("\n");
-  }
-
-  private generateGroupCodeBlock(mdList: LinkMetadata[]): string {
-    const sections = mdList.map((md) => {
-      const sLines = [];
-      sLines.push(`url: ${md.url}`);
-      sLines.push(`title: "${md.title}"`);
-      if (md.description) sLines.push(`description: "${md.description}"`);
-      if (md.host) sLines.push(`host: ${md.host}`);
-      if (md.favicon) sLines.push(`favicon: ${md.favicon}`);
-      if (md.image) sLines.push(`image: ${md.image}`);
-      if (md.imageLocal) sLines.push(`imageLocal: ${md.imageLocal}`);
-      sLines.push(`watched: false`);
-      sLines.push(`view: carousel`);
-      return sLines.join("\n");
-    });
-
-    return "\n```cardlink\n" + sections.join("\n---\n") + "\n```\n";
   }
 
   private async fetchMetadata(
@@ -173,11 +169,13 @@ export class CardGenerator {
     }
   }
 
-  private async cacheImage(metadata: LinkMetadata): Promise<void> {
+  private async cacheImage(
+    metadata: LinkMetadata,
+    sourceFile: TFile | null
+  ): Promise<void> {
     try {
-      const activeFile = this.app!.workspace.getActiveFile();
       const folder = getCacheFolderPath(
-        activeFile,
+        sourceFile,
         this.cacheLocation,
         this.cacheFolder
       );

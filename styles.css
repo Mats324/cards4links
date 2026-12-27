@@ -698,7 +698,8 @@
 }
 
 /* Theme overrides — force card colors independently of Obsidian theme */
-.cards4links-container[data-theme="light"] {
+.cards4links-container[data-theme="light"],
+.cards4links-actions-bar[data-theme="light"] {
   --background-primary-alt: #ffffff;
   --background-primary: #f5f5f5;
   --text-normal: #1e1e1e;
@@ -712,7 +713,8 @@
   --text-warning: #b8860b;
 }
 
-.cards4links-container[data-theme="dark"] {
+.cards4links-container[data-theme="dark"],
+.cards4links-actions-bar[data-theme="dark"] {
   --background-primary-alt: #1e1e1e;
   --background-primary: #252525;
   --text-normal: #dbdbdb;
@@ -724,6 +726,13 @@
   --background-modifier-error: #3a1a1a;
   --background-modifier-error-hover: #4a2222;
   --text-warning: #e8b830;
+}
+
+/* The carousel bar has no background of its own: forced icon colors need one */
+.cards4links-card-wrapper .cards4links-actions-bar[data-theme="light"],
+.cards4links-card-wrapper .cards4links-actions-bar[data-theme="dark"] {
+  background: var(--background-primary);
+  border-radius: var(--radius-s);
 }
 
 /* Responsive — stack vertically on narrow containers */

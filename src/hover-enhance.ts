@@ -1,4 +1,4 @@
-import type { Extension } from "@codemirror/state";
+import type { Extension, Text } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -9,11 +9,13 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { setIcon } from "obsidian";
-import { extractUrlFromLink, lineUrlRegex, linkLineRegex } from "./utils";
+import { extractUrlFromLink, findBareUrls, lineUrlRegex, linkLineRegex } from "./utils";
+import { findCodeRanges } from "./card-block";
 import { t } from "./i18n";
 
 export interface HoverConvertPayload {
   url: string;
+  /** Zero-based, as in Obsidian's Editor; CodeMirror lines start at 1. */
   line: number;
   fromCh: number;
   toCh: number;
@@ -31,6 +33,17 @@ const hoverUrlRegex = new RegExp(
 
 const urlMarkDecoration = Decoration.mark({ class: "cards4links-hover-url" });
 
+/** Document range of the hovered link. */
+export function payloadRange(
+  doc: Text,
+  payload: HoverConvertPayload
+): { from: number; to: number } {
+  const line = doc.line(payload.line + 1);
+  const from = Math.min(line.from + payload.fromCh, line.to);
+  const to = Math.max(from, Math.min(line.from + payload.toCh, line.to));
+  return { from, to };
+}
+
 export function hoverEnhanceExtension(
   enabled: () => boolean,
   getTooltipDurationMs: () => number,
@@ -44,6 +57,8 @@ export function hoverEnhanceExtension(
       private popover: HTMLElement | null = null;
       private payload: HoverConvertPayload | null = null;
       private activeSpan: HTMLElement | null = null;
+      private codeDoc: Text | null = null;
+      private codeRanges: { start: number; end: number }[] = [];
       private showTimer = -1;
       private hideTimer = -1;
       private shownAt = -1;
@@ -143,7 +158,18 @@ export function hoverEnhanceExtension(
         );
       }
 
+      /** Converting a URL inside a code block would break the block. */
+      private isInCode(pos: number): boolean {
+        const { doc } = this.view.state;
+        if (this.codeDoc !== doc) {
+          this.codeDoc = doc;
+          this.codeRanges = findCodeRanges(doc.toString());
+        }
+        return this.codeRanges.some((r) => pos >= r.start && pos <= r.end);
+      }
+
       private findPayload(pos: number): HoverConvertPayload | null {
+        if (this.isInCode(pos)) return null;
         const line = this.view.state.doc.lineAt(pos);
         const text = this.view.state.doc.sliceString(line.from, line.to);
 
@@ -163,16 +189,9 @@ export function hoverEnhanceExtension(
             break;
           }
         }
-        for (const match of text.matchAll(lineUrlRegex)) {
-          const start = match.index ?? 0;
-          const end = start + match[0].length;
+        for (const { url, start, end } of findBareUrls(text)) {
           if (pos >= line.from + start && pos <= line.from + end) {
-            return {
-              url: match[0],
-              line: line.number - 1,
-              fromCh: start,
-              toCh: end,
-            };
+            return { url, line: line.number - 1, fromCh: start, toCh: end };
           }
         }
         return null;
@@ -249,9 +268,7 @@ export function hoverEnhanceExtension(
       private positionPopover(popover: HTMLElement): boolean {
         const payload = this.payload;
         if (!payload) return false;
-        const line = this.view.state.doc.line(payload.line);
-        const from = Math.min(line.from + payload.fromCh, line.to);
-        const to = Math.max(from, Math.min(line.from + payload.toCh, line.to));
+        const { from, to } = payloadRange(this.view.state.doc, payload);
         const fromRect = this.view.coordsAtPos(from, -1);
         const toRect = this.view.coordsAtPos(to, 1);
         if (!fromRect || !toRect) return false;

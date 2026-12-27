@@ -86,18 +86,16 @@ export class MetadataParser {
     return undefined;
   }
 
-  private resolveUrl(imageUrl: string): string {
-    if (imageUrl.startsWith("//")) {
-      return `https:${imageUrl}`;
+  private resolveUrl(imageUrl: string): string | undefined {
+    try {
+      return new URL(imageUrl, this.url).href;
+    } catch {
+      return undefined;
     }
-    if (imageUrl.startsWith("/")) {
-      const { hostname } = new URL(this.url);
-      return `https://${hostname}${imageUrl}`;
-    }
-    return imageUrl;
   }
 
-  private resolveUrlDual(url: string): Promise<string> {
+  private resolveUrlDual(rawUrl: string): Promise<string | undefined> {
+    const url = rawUrl.trim();
     if (!url.startsWith("//")) return Promise.resolve(this.resolveUrl(url));
 
     const httpsUrl = `https:${url}`;

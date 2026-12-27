@@ -1,4 +1,4 @@
-import { Plugin, Editor, EditorPosition, MarkdownView, Menu, Notice } from "obsidian";
+import { Plugin, Editor, MarkdownView, Menu, Notice } from "obsidian";
 import {
   Cards4LinksSettings,
   Cards4LinksSettingTab,
@@ -6,7 +6,8 @@ import {
 } from "./settings";
 import { CardGenerator } from "./card-generator";
 import { CardProcessor } from "./card-processor";
-import { isUrl, isImage, isLinkedUrl, extractUrlFromLink } from "./utils";
+import { isUrl, isImage, findLinks, hasOnlyLinks, LinkMatch } from "./utils";
+import { addMissingViews, findCardBlocks, formatCardBlock } from "./card-block";
 import { EditorExtensions } from "./editor-extensions";
 import { hoverEnhanceExtension } from "./hover-enhance";
 import type { HoverConvertPayload } from "./hover-enhance";
@@ -62,19 +63,28 @@ export default class Cards4Links extends Plugin {
       }, WELCOME_DELAY_MS);
     }
 
-    this.registerMarkdownCodeBlockProcessor("cardlink", (source, el) => {
+    this.registerMarkdownCodeBlockProcessor("cardlink", (source, el, ctx) => {
       const processor = new CardProcessor(
         this.app,
         this.settings.thumbnailPosition,
         this.settings.defaultView,
         this.settings.theme,
         this.settings.cacheImages,
-        this.settings.cacheFolder,
-        this.settings.cacheLocation,
         this.settings.cacheTTL,
-        this.settings.enableWatched
+        this.settings.enableWatched,
+        {
+          fetch: async (links) => {
+            const editor = this.getEditor();
+            if (!editor) return { sections: [], failed: links };
+            return this.makeGenerator(editor).fetchCards(
+              links,
+              this.app.workspace.getActiveFile()
+            );
+          },
+          onCreated: (count) => this.onCardsCreated(count),
+        }
       );
-      processor.run(source, el);
+      processor.run(source, el, () => ctx.getSectionInfo(el));
     });
 
     this.registerEvent(
@@ -144,26 +154,35 @@ export default class Cards4Links extends Plugin {
   }
 
   private async enhanceSelected(editor: Editor): Promise<void> {
-    const selected = (EditorExtensions.getSelectedText(editor) || "").trim();
+    const text = EditorExtensions.getSelectedText(editor);
+    const links = findLinks(text);
+    if (links.length === 0) return;
 
+    this.isolateLinks(editor, text, links);
     const generator = this.makeGenerator(editor);
-    const urls: string[] = [];
-
-    for (const line of selected.split(/[\n ]/)) {
-      if (isUrl(line)) {
-        urls.push(line);
-      } else if (isLinkedUrl(line)) {
-        const url = extractUrlFromLink(line);
-        if (url) urls.push(url);
-      }
-    }
-
-    if (urls.length === 0) return;
-    if (urls.length === 1) {
-      await generator.convert(urls[0]);
+    if (links.length === 1) {
+      await generator.convert(links[0].url);
     } else {
-      await generator.convertGroup(urls);
+      await generator.convertGroup(links);
     }
+  }
+
+  /**
+   * Keeps the text around the links out of the replacement: a single link is
+   * selected on its own, a carousel goes after the selected text.
+   */
+  private isolateLinks(editor: Editor, text: string, links: LinkMatch[]): void {
+    if (hasOnlyLinks(text, links)) return;
+
+    if (links.length > 1) {
+      editor.setCursor(editor.getCursor("to"));
+      return;
+    }
+    const base = editor.posToOffset(editor.getCursor("from"));
+    editor.setSelection(
+      editor.offsetToPos(base + links[0].start),
+      editor.offsetToPos(base + links[0].end)
+    );
   }
 
   private async convertHoveredUrl(payload: HoverConvertPayload): Promise<void> {
@@ -183,25 +202,16 @@ export default class Cards4Links extends Plugin {
   }
 
   private async createCarousel(editor: Editor): Promise<void> {
-    const selected = (EditorExtensions.getSelectedText(editor) || "").trim();
-    const generator = this.makeGenerator(editor);
-    const urls: string[] = [];
+    const text = EditorExtensions.getSelectedText(editor);
+    const links = findLinks(text);
 
-    for (const line of selected.split(/[\n ]/)) {
-      if (isUrl(line)) {
-        urls.push(line);
-      } else if (isLinkedUrl(line)) {
-        const url = extractUrlFromLink(line);
-        if (url) urls.push(url);
-      }
-    }
-
-    if (urls.length < 2) {
+    if (links.length < 2) {
       new Notice(t("notice.selectTwoUrls"));
       return;
     }
 
-    await generator.convertGroup(urls);
+    this.isolateLinks(editor, text, links);
+    await this.makeGenerator(editor).convertGroup(links);
   }
 
   private async manualPasteAndEnhance(editor: Editor): Promise<void> {
@@ -283,33 +293,15 @@ export default class Cards4Links extends Plugin {
 
   private upgradeOldCards(editor: Editor): void {
     const text = editor.getValue();
-    const blockRegex = /```cardlink\n([\s\S]*?)```/g;
-    const replacements: {
-      start: EditorPosition;
-      end: EditorPosition;
-      content: string;
-    }[] = [];
-    let match;
+    const replacements: { start: number; end: number; content: string }[] = [];
 
-    while ((match = blockRegex.exec(text)) !== null) {
-      const blockContent = match[1].replace(/\r/g, "");
-      if (/^view:/m.test(blockContent)) continue;
-
-      const newContent =
-        blockContent +
-        (blockContent.endsWith("\n") ? "" : "\n") +
-        `view: ${this.settings.defaultView}`;
-
-      const startPos = EditorExtensions.posFromIndex(text, match.index);
-      const endPos = EditorExtensions.posFromIndex(
-        text,
-        match.index + match[0].length
-      );
-
+    for (const block of findCardBlocks(text)) {
+      const source = addMissingViews(block.source, this.settings.defaultView);
+      if (source === null) continue;
       replacements.push({
-        start: startPos,
-        end: endPos,
-        content: `\`\`\`cardlink\n${newContent}\`\`\``,
+        start: block.start,
+        end: block.end,
+        content: formatCardBlock(block, source),
       });
     }
 
@@ -320,7 +312,11 @@ export default class Cards4Links extends Plugin {
 
     replacements.reverse();
     for (const r of replacements) {
-      editor.replaceRange(r.content, r.start, r.end);
+      editor.replaceRange(
+        r.content,
+        EditorExtensions.posFromIndex(text, r.start),
+        EditorExtensions.posFromIndex(text, r.end)
+      );
     }
 
     new Notice(t("notice.updatedCards", { count: replacements.length }));
