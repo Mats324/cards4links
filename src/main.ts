@@ -1,4 +1,4 @@
-import { Plugin, Editor, MarkdownView, Menu, Notice } from "obsidian";
+import { Plugin, Editor, MarkdownView, Menu, Notice, parseYaml } from "obsidian";
 import {
   Cards4LinksSettings,
   Cards4LinksSettingTab,
@@ -7,8 +7,17 @@ import {
 import { CardGenerator } from "./card-generator";
 import { CardProcessor } from "./card-processor";
 import { isUrl, isImage, findLinks, hasOnlyLinks, LinkMatch } from "./utils";
-import { addMissingViews, findCardBlocks, formatCardBlock } from "./card-block";
-import { EditorExtensions } from "./editor-extensions";
+import {
+  addMissingViews,
+  findCardBlocks,
+  formatCardBlock,
+  joinSections,
+  setField,
+  splitSections,
+} from "./card-block";
+import { parseTags, RaindropCard, RaindropClient, RaindropError } from "./raindrop";
+import { RaindropSearchModal } from "./raindrop-search-modal";
+import { EditorExtensions, TextChange } from "./editor-extensions";
 import { hoverEnhanceExtension } from "./hover-enhance";
 import type { HoverConvertPayload } from "./hover-enhance";
 import { LanguageSetting, TKey, resolveLang, setLanguage as applyLang, t } from "./i18n";
@@ -29,6 +38,18 @@ const CARD_MILESTONES: { threshold: number; key: TKey }[] = [
   { threshold: 50, key: "milestone.50" },
   { threshold: 100, key: "milestone.100" },
 ];
+
+/** Reads a card section; null when it is invalid or already in Raindrop. */
+function readUnsavedCard(section: string): RaindropCard | null {
+  try {
+    const yaml = parseYaml(section) as (Partial<RaindropCard> & { raindrop?: number }) | null;
+    if (!yaml?.url || !yaml.title || yaml.raindrop) return null;
+    const { url, title, description, image } = yaml;
+    return { url, title, description, image };
+  } catch {
+    return null;
+  }
+}
 
 export default class Cards4Links extends Plugin {
   settings!: Cards4LinksSettings;
@@ -82,6 +103,9 @@ export default class Cards4Links extends Plugin {
             );
           },
           onCreated: (count) => this.onCardsCreated(count),
+          saveToRaindrop: this.settings.raindropEnabled
+            ? (card) => this.saveToRaindrop(card)
+            : undefined,
         }
       );
       processor.run(source, el, () => ctx.getSectionInfo(el));
@@ -137,6 +161,26 @@ export default class Cards4Links extends Plugin {
         return;
       },
       hotkeys: [{ modifiers: ["Mod", "Shift"], key: "c" }],
+    });
+
+    this.addCommand({
+      id: "save-note-to-raindrop",
+      name: t("command.saveNoteToRaindrop"),
+      editorCheckCallback: (checking: boolean, editor: Editor) => {
+        if (!this.settings.raindropEnabled || !navigator.onLine) return false;
+        if (!checking) void this.saveNoteToRaindrop(editor);
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "insert-from-raindrop",
+      name: t("command.insertFromRaindrop"),
+      editorCheckCallback: (checking: boolean, editor: Editor) => {
+        if (!this.settings.raindropEnabled || !navigator.onLine) return false;
+        if (!checking) this.openRaindropSearch(editor);
+        return true;
+      },
     });
 
     this.addCommand({
@@ -292,11 +336,26 @@ export default class Cards4Links extends Plugin {
   };
 
   private upgradeOldCards(editor: Editor): void {
+    const count = this.rewriteBlocks(editor, (source) =>
+      addMissingViews(source, this.settings.defaultView)
+    );
+    if (count === 0) {
+      new Notice(t("notice.noOldCards"));
+      return;
+    }
+    new Notice(t("notice.updatedCards", { count }));
+  }
+
+  /** Rewrites the blocks for which `update` returns a new source. */
+  private rewriteBlocks(
+    editor: Editor,
+    update: (source: string) => string | null
+  ): number {
     const text = editor.getValue();
-    const replacements: { start: number; end: number; content: string }[] = [];
+    const replacements: TextChange[] = [];
 
     for (const block of findCardBlocks(text)) {
-      const source = addMissingViews(block.source, this.settings.defaultView);
+      const source = update(block.source);
       if (source === null) continue;
       replacements.push({
         start: block.start,
@@ -305,21 +364,92 @@ export default class Cards4Links extends Plugin {
       });
     }
 
-    if (replacements.length === 0) {
-      new Notice(t("notice.noOldCards"));
+    EditorExtensions.applyChanges(editor, text, replacements);
+    return replacements.length;
+  }
+
+  /** Client for the token chosen in settings, or null when there is none. */
+  getRaindrop(): RaindropClient | null {
+    const { raindropSecret } = this.settings;
+    const token = raindropSecret
+      ? this.app.secretStorage.getSecret(raindropSecret)?.trim()
+      : null;
+    return token ? new RaindropClient(token) : null;
+  }
+
+  describeRaindropError(error: unknown): string {
+    console.error("Cards4Links: Raindrop request failed", error);
+    const kind = error instanceof RaindropError ? error.kind : "failed";
+    return t(`raindrop.error.${kind}`);
+  }
+
+  private async saveToRaindrop(card: RaindropCard): Promise<number | null> {
+    const client = this.getRaindrop();
+    if (!client) {
+      new Notice(t("raindrop.noToken"));
+      return null;
+    }
+    try {
+      return await client.save(
+        card,
+        this.settings.raindropCollection.id,
+        parseTags(this.settings.raindropTags)
+      );
+    } catch (e) {
+      new Notice(this.describeRaindropError(e));
+      return null;
+    }
+  }
+
+  /** Saves every card of the note that has no Raindrop id yet. */
+  private async saveNoteToRaindrop(editor: Editor): Promise<void> {
+    const cards = new Map<string, RaindropCard>();
+    for (const block of findCardBlocks(editor.getValue())) {
+      for (const section of splitSections(block.source)) {
+        const card = readUnsavedCard(section);
+        if (card) cards.set(card.url, card);
+      }
+    }
+    if (cards.size === 0) {
+      new Notice(t("raindrop.nothingToSave"));
       return;
     }
 
-    replacements.reverse();
-    for (const r of replacements) {
-      editor.replaceRange(
-        r.content,
-        EditorExtensions.posFromIndex(text, r.start),
-        EditorExtensions.posFromIndex(text, r.end)
-      );
+    new Notice(t("raindrop.saving", { count: cards.size }));
+    const ids = new Map<string, number>();
+    // One at a time, to stay within Raindrop's rate limit
+    for (const card of cards.values()) {
+      const id = await this.saveToRaindrop(card);
+      if (id === null) break;
+      ids.set(card.url, id);
     }
+    if (ids.size === 0) return;
 
-    new Notice(t("notice.updatedCards", { count: replacements.length }));
+    // The note may have changed meanwhile: match its current cards by URL
+    this.rewriteBlocks(editor, (source) => {
+      const sections = splitSections(source);
+      const updated = sections.map((section) => {
+        const id = ids.get(readUnsavedCard(section)?.url ?? "");
+        return id === undefined ? section : setField(section, "raindrop", id);
+      });
+      return updated.some((s, i) => s !== sections[i]) ? joinSections(updated) : null;
+    });
+    new Notice(t("raindrop.saved", { count: ids.size }));
+  }
+
+  private openRaindropSearch(editor: Editor): void {
+    const client = this.getRaindrop();
+    if (!client) {
+      new Notice(t("raindrop.noToken"));
+      return;
+    }
+    const sourceFile = this.app.workspace.getActiveFile();
+    new RaindropSearchModal(this.app, {
+      search: (query, page) => client.search(query, page),
+      insert: (bookmarks) =>
+        this.makeGenerator(editor).insertBookmarks(bookmarks, sourceFile),
+      describeError: (e) => this.describeRaindropError(e),
+    }).open();
   }
 
   private getEditor(): Editor | undefined {

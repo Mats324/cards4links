@@ -11,6 +11,8 @@ export interface LinkMetadata {
   watched?: boolean;
   view?: "card" | "compact" | "minimal" | "carousel";
   contentType?: ContentType;
+  /** Id of the matching Raindrop bookmark. */
+  raindrop?: number;
 }
 
 export class MetadataParser {

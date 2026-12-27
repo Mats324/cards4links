@@ -16,6 +16,17 @@ export class FakeEditor {
     this.to = parts.length > 2 ? this.from + parts[1].length : this.from;
   }
 
+  /** CodeMirror's side: offsets refer to the text before all changes. */
+  cm = {
+    dispatched: [] as Record<string, unknown>[],
+    dispatch: (spec: { changes: { from: number; to: number; insert: string }[] }) => {
+      this.cm.dispatched.push(spec);
+      for (const { from, to, insert } of [...spec.changes].reverse()) {
+        this.text = this.text.slice(0, from) + insert + this.text.slice(to);
+      }
+    },
+  };
+
   asEditor(): Editor {
     return this as unknown as Editor;
   }
@@ -67,6 +78,8 @@ export class FakeApp {
   trashed: string[] = [];
   activeFile: TFile | null = null;
   editor: FakeEditor | null = null;
+  secrets: Record<string, string> = {};
+  secretStorage = { getSecret: (id: string) => this.secrets[id] ?? null };
 
   asApp(): App {
     return this as unknown as App;
@@ -125,6 +138,8 @@ interface PluginInternals {
   enhanceSelected(editor: Editor): Promise<void>;
   createCarousel(editor: Editor): Promise<void>;
   upgradeOldCards(editor: Editor): void;
+  saveNoteToRaindrop(editor: Editor): Promise<void>;
+  openRaindropSearch(editor: Editor): void;
 }
 
 /** Plugin instance with default settings, skipping Obsidian's lifecycle. */

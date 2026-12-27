@@ -55,6 +55,7 @@ export class Setting {
   }
 }
 export class MarkdownView {}
+export class SecretComponent {}
 export class Modal {
   contentEl = document.createElement("div");
   constructor(public app: unknown) {}

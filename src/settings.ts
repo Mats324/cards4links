@@ -1,8 +1,9 @@
-import { App, PluginSettingTab, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
+import { App, Notice, PluginSettingTab, SecretComponent, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import Cards4Links from "./main";
 import { CacheCleanupModal } from "./cache-cleanup-modal";
 import { ConfirmModal } from "./confirm-modal";
 import { LanguageSetting, t } from "./i18n";
+import type { RaindropCollection } from "./raindrop";
 
 export type ThumbnailPosition = "right" | "left" | "none";
 export type CardView = "card" | "compact" | "minimal" | "carousel";
@@ -44,6 +45,11 @@ export interface Cards4LinksSettings {
   welcomeShown: boolean;
   milestonesShown: number[];
   enableWatchedMigrated: boolean;
+  raindropEnabled: boolean;
+  /** Name of the secret in Obsidian's storage, never the token itself. */
+  raindropSecret: string;
+  raindropCollection: RaindropCollection;
+  raindropTags: string;
 }
 
 export const DEFAULT_SETTINGS: Cards4LinksSettings = {
@@ -65,9 +71,16 @@ export const DEFAULT_SETTINGS: Cards4LinksSettings = {
   welcomeShown: false,
   milestonesShown: [],
   enableWatchedMigrated: false,
+  raindropEnabled: false,
+  raindropSecret: "",
+  // Raindrop's own "Unsorted" collection
+  raindropCollection: { id: -1, title: "" },
+  raindropTags: "",
 };
 
 export class Cards4LinksSettingTab extends PluginSettingTab {
+  private collections: RaindropCollection[] = [];
+
   constructor(
     app: App,
     private plugin: Cards4Links
@@ -235,6 +248,25 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
           this.manageCacheSetting(),
         ],
       },
+      {
+        type: "group",
+        heading: t("settings.section.raindrop"),
+        items: [
+          {
+            name: t("settings.raindropEnabled"),
+            desc: t("settings.raindropEnabledDesc"),
+            control: { key: "raindropEnabled", type: "toggle" },
+          },
+          this.raindropTokenSetting(),
+          this.raindropCollectionSetting(),
+          {
+            name: t("settings.raindropTags"),
+            desc: t("settings.raindropTagsDesc"),
+            visible: () => this.plugin.settings.raindropEnabled,
+            control: { key: "raindropTags", type: "text" },
+          },
+        ],
+      },
     ];
   }
 
@@ -272,6 +304,80 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
         );
       },
     };
+  }
+
+  private raindropTokenSetting(): SettingDefinitionRender {
+    return {
+      name: t("settings.raindropToken"),
+      desc: t("settings.raindropTokenDesc"),
+      visible: () => this.plugin.settings.raindropEnabled,
+      render: (setting) => {
+        setting
+          .setName(t("settings.raindropToken"))
+          .setDesc(t("settings.raindropTokenDesc"))
+          .addComponent((el) =>
+            new SecretComponent(this.app, el)
+              .setValue(this.plugin.settings.raindropSecret)
+              .onChange((name) => {
+                this.plugin.settings.raindropSecret = name;
+                this.collections = [];
+                void this.plugin.saveSettings();
+              })
+          );
+      },
+    };
+  }
+
+  private raindropCollectionSetting(): SettingDefinitionRender {
+    return {
+      name: t("settings.raindropCollection"),
+      desc: t("settings.raindropCollectionDesc"),
+      visible: () => this.plugin.settings.raindropEnabled,
+      render: (setting) => {
+        const current = this.plugin.settings.raindropCollection;
+        const options = [
+          { id: -1, title: t("settings.raindropUnsorted") },
+          ...this.collections,
+        ];
+        if (!options.some((c) => c.id === current.id)) options.push(current);
+
+        setting
+          .setName(t("settings.raindropCollection"))
+          .setDesc(t("settings.raindropCollectionDesc"))
+          .addDropdown((dropdown) => {
+            for (const c of options) dropdown.addOption(String(c.id), c.title);
+            dropdown.setValue(String(current.id)).onChange((value) => {
+              const chosen = options.find((c) => String(c.id) === value);
+              if (!chosen) return;
+              this.plugin.settings.raindropCollection = chosen;
+              void this.plugin.saveSettings();
+            });
+          })
+          .addExtraButton((btn) =>
+            btn
+              .setIcon("refresh-cw")
+              .setTooltip(t("settings.raindropLoadCollections"))
+              .onClick(() => {
+                void this.loadCollections();
+              })
+          );
+      },
+    };
+  }
+
+  private async loadCollections(): Promise<void> {
+    const client = this.plugin.getRaindrop();
+    if (!client) {
+      new Notice(t("raindrop.noToken"));
+      return;
+    }
+    try {
+      this.collections = await client.collections();
+      new Notice(t("raindrop.collectionsLoaded", { count: this.collections.length }));
+      this.update();
+    } catch (e) {
+      new Notice(this.plugin.describeRaindropError(e));
+    }
   }
 
   private manageCacheSetting(): SettingDefinitionRender {
@@ -356,6 +462,7 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
     void this.plugin.saveSettings();
     if (
       key === "hoverEnhance" ||
+      key === "raindropEnabled" ||
       key === "cacheImages" ||
       key === "cacheLocation"
     ) {

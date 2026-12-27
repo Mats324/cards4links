@@ -4,11 +4,13 @@ import type { ThumbnailPosition, CardView, CardTheme } from "./settings";
 import { EditorExtensions } from "./editor-extensions";
 import { AddLinksModal } from "./add-links-modal";
 import type { FetchedCards } from "./card-generator";
+import type { RaindropCard } from "./raindrop";
 import type { LinkMatch } from "./utils";
 import {
   appendSections,
   findRenderedBlock,
   formatCardBlock,
+  isSameSource,
   joinSections,
   removeSection,
   setField,
@@ -48,6 +50,11 @@ function detectContentType(host: string | undefined): ContentType {
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
 
+const REDRAW_WINDOW_MS = 2000;
+
+/** Carousel position at the latest edit, for the block drawn in its place. */
+let lastEdit: { source: string; slide: number; time: number } | null = null;
+
 class YamlParseError extends Error {
   constructor(msg: string) {
     super(msg);
@@ -62,14 +69,17 @@ class NoRequiredParamsError extends Error {
   }
 }
 
-export interface CardSource {
+export interface CardServices {
   fetch(links: LinkMatch[]): Promise<FetchedCards>;
   onCreated(count: number): void;
+  /** Present when Raindrop is enabled. Returns null after reporting a failure. */
+  saveToRaindrop?(card: RaindropCard): Promise<number | null>;
 }
 
 export class CardProcessor {
   private source: string = "";
   private sections: string[] = [];
+  private viewport: HTMLElement | null = null;
   private getSection: () => MarkdownSectionInformation | null = () => null;
 
   constructor(
@@ -80,7 +90,7 @@ export class CardProcessor {
     private cacheImages = false,
     private cacheTTL = 30,
     private enableWatched = true,
-    private cardSource?: CardSource
+    private services?: CardServices
   ) {}
 
   run(
@@ -113,6 +123,8 @@ export class CardProcessor {
         cls: "cards4links-carousel-viewport",
         attr: { "aria-live": "off" },
       });
+
+      this.viewport = viewport;
 
       const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
 
@@ -178,7 +190,23 @@ export class CardProcessor {
       );
 
       this.setupCarouselNav(viewport, dotsContainer, prevBtn, nextBtn);
+      this.restoreSlide(viewport, track);
     }
+  }
+
+  private restoreSlide(viewport: HTMLElement, track: HTMLElement): void {
+    if (
+      !lastEdit ||
+      Date.now() - lastEdit.time > REDRAW_WINDOW_MS ||
+      !isSameSource(lastEdit.source, this.source)
+    ) {
+      return;
+    }
+    const index = Math.min(lastEdit.slide, track.children.length - 1);
+    window.requestAnimationFrame(() => {
+      const slide = track.children[index] as HTMLElement;
+      viewport.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
+    });
   }
 
   private parseYaml(source: string): LinkMetadata {
@@ -217,6 +245,7 @@ export class CardProcessor {
       watched: yaml.watched === true,
       view: yaml.view ?? "card",
       contentType: detectContentType(yaml.host),
+      raindrop: yaml.raindrop,
     };
   }
 
@@ -238,6 +267,9 @@ export class CardProcessor {
     if (!isGroup) {
       actionsBar.classList.add("cards4links-actions-bar-float");
     }
+
+    // Keep the focus, and on phones the keyboard, as they are
+    actionsBar.addEventListener("mousedown", (e) => e.preventDefault());
 
     if (needsUpgrade) {
       const upgradeBtn = actionsBar.createEl("button", {
@@ -320,6 +352,7 @@ export class CardProcessor {
       });
     }
 
+    this.addRaindropButton(actionsBar, data, cardIndex);
     this.addCarouselButtons(actionsBar, cardIndex, isGroup);
 
     // Container
@@ -400,13 +433,49 @@ export class CardProcessor {
     }
   }
 
+  private addRaindropButton(
+    actionsBar: HTMLElement,
+    data: LinkMetadata,
+    cardIndex: number
+  ): void {
+    const { services } = this;
+    if (!services?.saveToRaindrop) return;
+
+    const saved = Boolean(data.raindrop);
+    const button = actionsBar.createEl("button", {
+      cls: "cards4links-raindrop-save clickable-icon",
+      attr: { "aria-label": t(saved ? "aria.savedToRaindrop" : "aria.saveToRaindrop") },
+    });
+    if (saved) button.classList.add("cards4links-raindrop-saved");
+    button.appendChild(
+      createSvgIcon("0 0 24 24", 14,
+        ["path", { d: "M6 3h12v18l-6-5-6 5z", fill: saved ? "currentColor" : "none", stroke: "currentColor", "stroke-width": "2", "stroke-linejoin": "round" }]
+      )
+    );
+    button.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (saved) {
+        new Notice(t("raindrop.alreadySaved"));
+        return;
+      }
+      button.toggleAttribute("disabled", true);
+      void services.saveToRaindrop?.(data).then((id) => {
+        button.toggleAttribute("disabled", false);
+        if (id === null) return;
+        if (this.updateCardBlock(cardIndex, "raindrop", id)) {
+          new Notice(t("raindrop.saved", { count: 1 }));
+        }
+      });
+    });
+  }
+
   private addCarouselButtons(
     actionsBar: HTMLElement,
     cardIndex: number,
     isGroup: boolean
   ): void {
-    const { cardSource } = this;
-    if (cardSource) {
+    const { services } = this;
+    if (services) {
       const addBtn = actionsBar.createEl("button", {
         cls: "cards4links-add-links clickable-icon",
         attr: { "aria-label": t(isGroup ? "aria.addLinks" : "aria.turnIntoCarousel") },
@@ -418,7 +487,7 @@ export class CardProcessor {
       );
       addBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        new AddLinksModal(this.app, (links) => this.addLinks(cardSource, links)).open();
+        new AddLinksModal(this.app, (links) => this.addLinks(services, links)).open();
       });
     }
 
@@ -442,13 +511,13 @@ export class CardProcessor {
 
   /** Returns the links still to be added: the ones that failed. */
   private async addLinks(
-    cardSource: CardSource,
+    services: CardServices,
     links: LinkMatch[]
   ): Promise<LinkMatch[]> {
-    const { sections, failed } = await cardSource.fetch(links);
+    const { sections, failed } = await services.fetch(links);
     if (sections.length > 0) {
       if (!this.writeSections(appendSections(this.sections, sections))) return links;
-      cardSource.onCreated(sections.length);
+      services.onCreated(sections.length);
     }
     if (failed.length > 0) {
       new Notice(t("notice.linksNotAdded", { count: failed.length }));
@@ -584,8 +653,8 @@ export class CardProcessor {
 
   private updateCardBlock(
     cardIndex: number,
-    field: "watched" | "view" | "image" | "description",
-    value: boolean | string
+    field: "watched" | "view" | "image" | "description" | "raindrop",
+    value: boolean | string | number
   ): boolean {
     const newSections = [...this.sections];
     newSections[cardIndex] = setField(newSections[cardIndex], field, value);
@@ -595,6 +664,14 @@ export class CardProcessor {
   private writeSections(newSections: string[]): boolean {
     const newSource = joinSections(newSections);
 
+    // Writing redraws the block: tell the new carousel which slide to show
+    const viewport = this.viewport;
+    if (viewport) {
+      const slides = viewport.firstElementChild?.children;
+      const width = slides?.[0]?.getBoundingClientRect().width || 1;
+      const slide = Math.round(viewport.scrollLeft / width);
+      lastEdit = { source: newSource, slide, time: Date.now() };
+    }
     if (!this.replaceBlock(this.source, newSource)) return false;
 
     this.sections = newSections;
@@ -619,11 +696,13 @@ export class CardProcessor {
     }
 
     try {
-      editor.replaceRange(
-        formatCardBlock(block, newSource),
-        EditorExtensions.posFromIndex(text, block.start),
-        EditorExtensions.posFromIndex(text, block.end)
-      );
+      EditorExtensions.applyChanges(editor, text, [
+        {
+          start: block.start,
+          end: block.end,
+          content: formatCardBlock(block, newSource),
+        },
+      ]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
       new Notice(t("notice.errorUpdatingCard"));

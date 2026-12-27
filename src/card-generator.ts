@@ -4,6 +4,7 @@ import { EditorExtensions } from "./editor-extensions";
 import { LinkMatch, normalizeUrl } from "./utils";
 import { joinSections } from "./card-block";
 import type { CardView, CacheLocation } from "./settings";
+import type { Bookmark } from "./raindrop";
 import { t } from "./i18n";
 import {
   hashUrl,
@@ -12,6 +13,11 @@ import {
   ensureFolder,
   addToManifest,
 } from "./image-cache";
+
+/** Text ready to sit between double quotes in YAML, on one line. */
+function escapeText(text: string): string {
+  return JSON.stringify(text.replace(/\s+/g, " ").trim()).slice(1, -1);
+}
 
 export interface FetchedCards {
   /** One cardlink section per link that could be fetched. */
@@ -116,6 +122,31 @@ export class CardGenerator {
     };
   }
 
+  /** Inserts ready-made cards after the cursor or selection. */
+  async insertBookmarks(bookmarks: Bookmark[], sourceFile: TFile | null): Promise<void> {
+    const cards = bookmarks.map((b): LinkMetadata => ({
+      url: b.url,
+      title: escapeText(b.title),
+      description: b.description && escapeText(b.description),
+      host: b.host,
+      image: b.image,
+      raindrop: b.id,
+    }));
+    if (this.cacheImages && this.app) {
+      for (const card of cards) {
+        if (card.image) await this.cacheImage(card, sourceFile);
+      }
+    }
+
+    const view = cards.length > 1 ? "carousel" : this.defaultView;
+    const sections = cards.map((card) => this.generateSection(card, view));
+    this.editor.setCursor(this.editor.getCursor("to"));
+    this.editor.replaceSelection(
+      "\n```cardlink\n" + joinSections(sections) + "\n```\n"
+    );
+    this.onCardsCreated?.(cards.length);
+  }
+
   private replacePlaceholder(placeholder: string, content: string): boolean {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
@@ -127,11 +158,9 @@ export class CardGenerator {
       return false;
     }
 
-    this.editor.replaceRange(
-      content,
-      EditorExtensions.posFromIndex(text, start),
-      EditorExtensions.posFromIndex(text, start + placeholder.length)
-    );
+    EditorExtensions.applyChanges(this.editor, text, [
+      { start, end: start + placeholder.length, content },
+    ]);
     return true;
   }
 
@@ -147,6 +176,7 @@ export class CardGenerator {
     if (md.image) lines.push(`image: ${md.image}`);
     if (md.imageLocal) lines.push(`imageLocal: ${JSON.stringify(md.imageLocal)}`);
     lines.push("watched: false", `view: ${view}`);
+    if (md.raindrop) lines.push(`raindrop: ${md.raindrop}`);
     return lines.join("\n");
   }
 

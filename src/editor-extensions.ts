@@ -6,7 +6,60 @@ interface WordBoundaries {
   end: { line: number; ch: number };
 }
 
+export interface TextChange {
+  start: number;
+  end: number;
+  content: string;
+}
+
+interface EditorWithView extends Editor {
+  /** CodeMirror view behind the editor; not part of Obsidian's public API. */
+  cm?: { dispatch(spec: { changes: { from: number; to: number; insert: string }[] }): void };
+}
+
 export class EditorExtensions {
+  /**
+   * Writes to the note without moving the page. Obsidian's own `replaceRange`
+   * and `transaction` always scroll to the cursor, wherever it was left.
+   */
+  static applyChanges(editor: Editor, text: string, changes: TextChange[]): void {
+    const minimal = changes.map((change) => this.shrink(text, change));
+    const view = (editor as EditorWithView).cm;
+    if (view) {
+      view.dispatch({
+        changes: minimal.map((c) => ({ from: c.start, to: c.end, insert: c.content })),
+      });
+      return;
+    }
+    for (const c of [...minimal].reverse()) {
+      editor.replaceRange(
+        c.content,
+        this.posFromIndex(text, c.start),
+        this.posFromIndex(text, c.end)
+      );
+    }
+  }
+
+  /** Drops the unchanged ends, so a cursor inside them stays in place. */
+  private static shrink(text: string, { start, end, content }: TextChange): TextChange {
+    const old = text.slice(start, end);
+    const max = Math.min(old.length, content.length);
+    let head = 0;
+    while (head < max && old[head] === content[head]) head++;
+    let tail = 0;
+    while (
+      tail < max - head &&
+      old[old.length - 1 - tail] === content[content.length - 1 - tail]
+    ) {
+      tail++;
+    }
+    return {
+      start: start + head,
+      end: end - tail,
+      content: content.slice(head, content.length - tail),
+    };
+  }
+
   static getSelectedText(editor: Editor): string {
     if (!editor.somethingSelected()) {
       const bounds = this.getWordBoundaries(editor);

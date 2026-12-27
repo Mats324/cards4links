@@ -57,6 +57,18 @@ Links that can't be fetched are never lost: they stay in the note, or in the win
 ![Carousel](assets/Carousel.gif)
 
 
+### Raindrop.io
+Optional and off by default. Turn it on in **Settings → Raindrop**.
+
+- **Save a card** with the bookmark button above it, or all of them with the command **"Save all cards in this note to Raindrop"**. Links already in your account are not duplicated.
+- **Insert bookmarks** with the command **"Insert cards from Raindrop"**: search, pick one for a card or more for a carousel.
+
+There is no automatic sync: later changes on either side are not copied to the other.
+
+**Setup:** in Raindrop open [Settings → Integrations](https://app.raindrop.io/settings/integrations), create an app and copy its **Test token**. In the plugin settings, add it as a secret and select it.
+
+**Privacy:** nothing is sent to Raindrop until you enable it. Saving sends the card's URL, title, description, image address and your tags to `api.raindrop.io`; searching sends the text you type. The token is kept in Obsidian's secret storage, not in the plugin's data file. A saved card gets a `raindrop:` field with the bookmark's id; delete that line to save the card again.
+
 ## Views for a single card
 
 ![Type of view | 200](assets/Types%20of%20view.png)
@@ -84,7 +96,7 @@ Links that can't be fetched are never lost: they stay in the note, or in the win
 
 ## Settings
 
-Settings are organized into four sections.
+Settings are organized into five sections.
 
 ### Paste & Integration
 
@@ -113,6 +125,15 @@ Settings are organized into four sections.
 | Cache Folder Name | Folder path for cached images (global mode) |
 | Cache TTL | How long before re-downloading (7–180 days / Never) |
 | Manage Cache | Browse and delete cached images from a dedicated modal |
+
+### Raindrop
+
+| Setting | Description |
+|---------|-------------|
+| Enable Raindrop | Show the save button and the Raindrop commands (off by default) |
+| Raindrop Token | The secret that holds your token |
+| Collection for Saved Cards | Where cards are saved (Unsorted by default) |
+| Tags for Saved Cards | Optional, separated by commas |
 
 ### Plugin
 

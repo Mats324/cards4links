@@ -7,7 +7,21 @@ if you want to view the source, please visit the github repository of this plugi
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getOwnPropSymbols = Object.getOwnPropertySymbols;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __propIsEnum = Object.prototype.propertyIsEnumerable;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __spreadValues = (a, b) => {
+  for (var prop in b || (b = {}))
+    if (__hasOwnProp.call(b, prop))
+      __defNormalProp(a, prop, b[prop]);
+  if (__getOwnPropSymbols)
+    for (var prop of __getOwnPropSymbols(b)) {
+      if (__propIsEnum.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    }
+  return a;
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -48,7 +62,7 @@ __export(main_exports, {
   default: () => Cards4Links
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/settings.ts
 var import_obsidian5 = require("obsidian");
@@ -100,6 +114,37 @@ var en = {
   "ui.adding": "Adding...",
   "notice.noLinks": "Cards4Links: no valid link found",
   "notice.linksNotAdded": "Cards4Links: couldn't fetch {count} link(s), not added",
+  "command.saveNoteToRaindrop": "Save all cards in this note to Raindrop",
+  "command.insertFromRaindrop": "Insert cards from Raindrop",
+  "aria.saveToRaindrop": "Save to Raindrop",
+  "aria.savedToRaindrop": "Saved to Raindrop",
+  "raindrop.saved": "Cards4Links: {count} card(s) saved to Raindrop",
+  "raindrop.saving": "Cards4Links: saving {count} card(s) to Raindrop...",
+  "raindrop.alreadySaved": "Cards4Links: this card is already in Raindrop",
+  "raindrop.nothingToSave": "Cards4Links: no cards left to save in this note",
+  "raindrop.noToken": "Cards4Links: set your Raindrop token in the plugin settings",
+  "raindrop.collectionsLoaded": "Cards4Links: {count} collection(s) loaded",
+  "raindrop.error.auth": "Raindrop rejected the token. Check it in the plugin settings.",
+  "raindrop.error.limit": "Too many requests to Raindrop. Wait a minute and try again.",
+  "raindrop.error.failed": "Couldn't reach Raindrop. Try again later.",
+  "raindrop.searchTitle": "Insert from Raindrop",
+  "raindrop.searchPlaceholder": "Search your bookmarks",
+  "raindrop.searching": "Searching...",
+  "raindrop.noResults": "No bookmarks found",
+  "raindrop.loadMore": "Load more",
+  "raindrop.insertCard": "Insert card",
+  "raindrop.insertCarousel": "Insert carousel ({count})",
+  "settings.section.raindrop": "Raindrop",
+  "settings.raindropEnabled": "Enable Raindrop",
+  "settings.raindropEnabledDesc": "Save cards to your Raindrop.io account and insert bookmarks as cards. Links are sent only when you save them. Reopen notes to update the buttons.",
+  "settings.raindropToken": "Raindrop token",
+  "settings.raindropTokenDesc": "In Raindrop, open Settings > Integrations, create an app and copy its Test token. It is kept in Obsidian's secret storage.",
+  "settings.raindropCollection": "Collection for saved cards",
+  "settings.raindropCollectionDesc": "Use the button to load your collections.",
+  "settings.raindropUnsorted": "Unsorted",
+  "settings.raindropLoadCollections": "Load collections",
+  "settings.raindropTags": "Tags for saved cards",
+  "settings.raindropTagsDesc": "Optional, separated by commas.",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -256,6 +301,37 @@ var it = {
   "ui.adding": "Aggiunta in corso...",
   "notice.noLinks": "Cards4Links: nessun link valido trovato",
   "notice.linksNotAdded": "Cards4Links: impossibile recuperare {count} link, non aggiunti",
+  "command.saveNoteToRaindrop": "Salva in Raindrop tutte le card della nota",
+  "command.insertFromRaindrop": "Inserisci card da Raindrop",
+  "aria.saveToRaindrop": "Salva in Raindrop",
+  "aria.savedToRaindrop": "Salvata in Raindrop",
+  "raindrop.saved": "Cards4Links: {count} card salvate in Raindrop",
+  "raindrop.saving": "Cards4Links: salvataggio di {count} card in Raindrop...",
+  "raindrop.alreadySaved": "Cards4Links: questa card \xE8 gi\xE0 in Raindrop",
+  "raindrop.nothingToSave": "Cards4Links: nessuna card da salvare in questa nota",
+  "raindrop.noToken": "Cards4Links: imposta il token Raindrop nelle impostazioni del plugin",
+  "raindrop.collectionsLoaded": "Cards4Links: {count} raccolte caricate",
+  "raindrop.error.auth": "Raindrop ha rifiutato il token. Controllalo nelle impostazioni del plugin.",
+  "raindrop.error.limit": "Troppe richieste a Raindrop. Aspetta un minuto e riprova.",
+  "raindrop.error.failed": "Impossibile contattare Raindrop. Riprova pi\xF9 tardi.",
+  "raindrop.searchTitle": "Inserisci da Raindrop",
+  "raindrop.searchPlaceholder": "Cerca tra i tuoi segnalibri",
+  "raindrop.searching": "Ricerca in corso...",
+  "raindrop.noResults": "Nessun segnalibro trovato",
+  "raindrop.loadMore": "Carica altri",
+  "raindrop.insertCard": "Inserisci card",
+  "raindrop.insertCarousel": "Inserisci carosello ({count})",
+  "settings.section.raindrop": "Raindrop",
+  "settings.raindropEnabled": "Attiva Raindrop",
+  "settings.raindropEnabledDesc": "Salva le card nel tuo account Raindrop.io e inserisci i segnalibri come card. I link vengono inviati solo quando li salvi. Riapri le note per aggiornare i pulsanti.",
+  "settings.raindropToken": "Token Raindrop",
+  "settings.raindropTokenDesc": "In Raindrop apri Impostazioni > Integrazioni, crea un'app e copia il suo Test token. Resta nell'archivio segreti di Obsidian.",
+  "settings.raindropCollection": "Raccolta per le card salvate",
+  "settings.raindropCollectionDesc": "Usa il pulsante per caricare le tue raccolte.",
+  "settings.raindropUnsorted": "Non classificati",
+  "settings.raindropLoadCollections": "Carica raccolte",
+  "settings.raindropTags": "Tag per le card salvate",
+  "settings.raindropTagsDesc": "Facoltativi, separati da virgole.",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -757,12 +833,18 @@ var DEFAULT_SETTINGS = {
   globalCardsCreated: 0,
   welcomeShown: false,
   milestonesShown: [],
-  enableWatchedMigrated: false
+  enableWatchedMigrated: false,
+  raindropEnabled: false,
+  raindropSecret: "",
+  // Raindrop's own "Unsorted" collection
+  raindropCollection: { id: -1, title: "" },
+  raindropTags: ""
 };
 var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this.collections = [];
   }
   getSettingDefinitions() {
     return [
@@ -921,6 +1003,25 @@ var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
           },
           this.manageCacheSetting()
         ]
+      },
+      {
+        type: "group",
+        heading: t("settings.section.raindrop"),
+        items: [
+          {
+            name: t("settings.raindropEnabled"),
+            desc: t("settings.raindropEnabledDesc"),
+            control: { key: "raindropEnabled", type: "toggle" }
+          },
+          this.raindropTokenSetting(),
+          this.raindropCollectionSetting(),
+          {
+            name: t("settings.raindropTags"),
+            desc: t("settings.raindropTagsDesc"),
+            visible: () => this.plugin.settings.raindropEnabled,
+            control: { key: "raindropTags", type: "text" }
+          }
+        ]
       }
     ];
   }
@@ -953,6 +1054,66 @@ var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
         );
       }
     };
+  }
+  raindropTokenSetting() {
+    return {
+      name: t("settings.raindropToken"),
+      desc: t("settings.raindropTokenDesc"),
+      visible: () => this.plugin.settings.raindropEnabled,
+      render: (setting) => {
+        setting.setName(t("settings.raindropToken")).setDesc(t("settings.raindropTokenDesc")).addComponent(
+          (el) => new import_obsidian5.SecretComponent(this.app, el).setValue(this.plugin.settings.raindropSecret).onChange((name) => {
+            this.plugin.settings.raindropSecret = name;
+            this.collections = [];
+            void this.plugin.saveSettings();
+          })
+        );
+      }
+    };
+  }
+  raindropCollectionSetting() {
+    return {
+      name: t("settings.raindropCollection"),
+      desc: t("settings.raindropCollectionDesc"),
+      visible: () => this.plugin.settings.raindropEnabled,
+      render: (setting) => {
+        const current = this.plugin.settings.raindropCollection;
+        const options = [
+          { id: -1, title: t("settings.raindropUnsorted") },
+          ...this.collections
+        ];
+        if (!options.some((c) => c.id === current.id)) options.push(current);
+        setting.setName(t("settings.raindropCollection")).setDesc(t("settings.raindropCollectionDesc")).addDropdown((dropdown) => {
+          for (const c of options) dropdown.addOption(String(c.id), c.title);
+          dropdown.setValue(String(current.id)).onChange((value) => {
+            const chosen = options.find((c) => String(c.id) === value);
+            if (!chosen) return;
+            this.plugin.settings.raindropCollection = chosen;
+            void this.plugin.saveSettings();
+          });
+        }).addExtraButton(
+          (btn) => btn.setIcon("refresh-cw").setTooltip(t("settings.raindropLoadCollections")).onClick(() => {
+            void this.loadCollections();
+          })
+        );
+      }
+    };
+  }
+  loadCollections() {
+    return __async(this, null, function* () {
+      const client = this.plugin.getRaindrop();
+      if (!client) {
+        new import_obsidian5.Notice(t("raindrop.noToken"));
+        return;
+      }
+      try {
+        this.collections = yield client.collections();
+        new import_obsidian5.Notice(t("raindrop.collectionsLoaded", { count: this.collections.length }));
+        this.update();
+      } catch (e) {
+        new import_obsidian5.Notice(this.plugin.describeRaindropError(e));
+      }
+    });
   }
   manageCacheSetting() {
     return {
@@ -1027,7 +1188,7 @@ var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
         s[key] = value;
     }
     void this.plugin.saveSettings();
-    if (key === "hoverEnhance" || key === "cacheImages" || key === "cacheLocation") {
+    if (key === "hoverEnhance" || key === "raindropEnabled" || key === "cacheImages" || key === "cacheLocation") {
       this.refreshDomState();
     }
   }
@@ -1194,6 +1355,43 @@ function extractUrlFromLink(link) {
 
 // src/editor-extensions.ts
 var EditorExtensions = class {
+  /**
+   * Writes to the note without moving the page. Obsidian's own `replaceRange`
+   * and `transaction` always scroll to the cursor, wherever it was left.
+   */
+  static applyChanges(editor, text, changes) {
+    const minimal = changes.map((change) => this.shrink(text, change));
+    const view = editor.cm;
+    if (view) {
+      view.dispatch({
+        changes: minimal.map((c) => ({ from: c.start, to: c.end, insert: c.content }))
+      });
+      return;
+    }
+    for (const c of [...minimal].reverse()) {
+      editor.replaceRange(
+        c.content,
+        this.posFromIndex(text, c.start),
+        this.posFromIndex(text, c.end)
+      );
+    }
+  }
+  /** Drops the unchanged ends, so a cursor inside them stays in place. */
+  static shrink(text, { start, end, content }) {
+    const old = text.slice(start, end);
+    const max = Math.min(old.length, content.length);
+    let head = 0;
+    while (head < max && old[head] === content[head]) head++;
+    let tail = 0;
+    while (tail < max - head && old[old.length - 1 - tail] === content[content.length - 1 - tail]) {
+      tail++;
+    }
+    return {
+      start: start + head,
+      end: end - tail,
+      content: content.slice(head, content.length - tail)
+    };
+  }
   static getSelectedText(editor) {
     if (!editor.somethingSelected()) {
       const bounds = this.getWordBoundaries(editor);
@@ -1352,6 +1550,9 @@ function addMissingViews(source, defaultView) {
 }
 
 // src/card-generator.ts
+function escapeText(text) {
+  return JSON.stringify(text.replace(/\s+/g, " ").trim()).slice(1, -1);
+}
 var CardGenerator = class {
   constructor(editor, defaultView = "card", cacheImages = false, cacheFolder = "cards4links-cache", cacheLocation = "vault-absolute", app, onCardsCreated) {
     this.editor = editor;
@@ -1438,6 +1639,32 @@ var CardGenerator = class {
       };
     });
   }
+  /** Inserts ready-made cards after the cursor or selection. */
+  insertBookmarks(bookmarks, sourceFile) {
+    return __async(this, null, function* () {
+      var _a;
+      const cards = bookmarks.map((b) => ({
+        url: b.url,
+        title: escapeText(b.title),
+        description: b.description && escapeText(b.description),
+        host: b.host,
+        image: b.image,
+        raindrop: b.id
+      }));
+      if (this.cacheImages && this.app) {
+        for (const card of cards) {
+          if (card.image) yield this.cacheImage(card, sourceFile);
+        }
+      }
+      const view = cards.length > 1 ? "carousel" : this.defaultView;
+      const sections = cards.map((card) => this.generateSection(card, view));
+      this.editor.setCursor(this.editor.getCursor("to"));
+      this.editor.replaceSelection(
+        "\n```cardlink\n" + joinSections(sections) + "\n```\n"
+      );
+      (_a = this.onCardsCreated) == null ? void 0 : _a.call(this, cards.length);
+    });
+  }
   replacePlaceholder(placeholder, content) {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
@@ -1447,11 +1674,9 @@ var CardGenerator = class {
       );
       return false;
     }
-    this.editor.replaceRange(
-      content,
-      EditorExtensions.posFromIndex(text, start),
-      EditorExtensions.posFromIndex(text, start + placeholder.length)
-    );
+    EditorExtensions.applyChanges(this.editor, text, [
+      { start, end: start + placeholder.length, content }
+    ]);
     return true;
   }
   generateCodeBlock(md) {
@@ -1465,6 +1690,7 @@ var CardGenerator = class {
     if (md.image) lines.push(`image: ${md.image}`);
     if (md.imageLocal) lines.push(`imageLocal: ${JSON.stringify(md.imageLocal)}`);
     lines.push("watched: false", `view: ${view}`);
+    if (md.raindrop) lines.push(`raindrop: ${md.raindrop}`);
     return lines.join("\n");
   }
   fetchMetadata(url) {
@@ -1614,6 +1840,8 @@ function detectContentType(host) {
   ];
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
+var REDRAW_WINDOW_MS = 2e3;
+var lastEdit = null;
 var YamlParseError = class extends Error {
   constructor(msg) {
     super(msg);
@@ -1627,7 +1855,7 @@ var NoRequiredParamsError = class extends Error {
   }
 };
 var CardProcessor = class {
-  constructor(app, thumbnailPosition = "right", defaultView = "card", theme = "default", cacheImages = false, cacheTTL = 30, enableWatched = true, cardSource) {
+  constructor(app, thumbnailPosition = "right", defaultView = "card", theme = "default", cacheImages = false, cacheTTL = 30, enableWatched = true, services) {
     this.app = app;
     this.thumbnailPosition = thumbnailPosition;
     this.defaultView = defaultView;
@@ -1635,9 +1863,10 @@ var CardProcessor = class {
     this.cacheImages = cacheImages;
     this.cacheTTL = cacheTTL;
     this.enableWatched = enableWatched;
-    this.cardSource = cardSource;
+    this.services = services;
     this.source = "";
     this.sections = [];
+    this.viewport = null;
     this.getSection = () => null;
   }
   run(source, el, getSection) {
@@ -1664,6 +1893,7 @@ var CardProcessor = class {
         cls: "cards4links-carousel-viewport",
         attr: { "aria-live": "off" }
       });
+      this.viewport = viewport;
       const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
       for (let i = 0; i < this.sections.length; i++) {
         const slide = track.createDiv({
@@ -1726,7 +1956,18 @@ var CardProcessor = class {
         )
       );
       this.setupCarouselNav(viewport, dotsContainer, prevBtn, nextBtn);
+      this.restoreSlide(viewport, track);
     }
+  }
+  restoreSlide(viewport, track) {
+    if (!lastEdit || Date.now() - lastEdit.time > REDRAW_WINDOW_MS || !isSameSource(lastEdit.source, this.source)) {
+      return;
+    }
+    const index = Math.min(lastEdit.slide, track.children.length - 1);
+    window.requestAnimationFrame(() => {
+      const slide = track.children[index];
+      viewport.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
+    });
   }
   parseYaml(source) {
     var _a;
@@ -1757,7 +1998,8 @@ var CardProcessor = class {
       imageLocal: yaml.imageLocal,
       watched: yaml.watched === true,
       view: (_a = yaml.view) != null ? _a : "card",
-      contentType: detectContentType(yaml.host)
+      contentType: detectContentType(yaml.host),
+      raindrop: yaml.raindrop
     };
   }
   renderCard(parentEl, data, sectionSource, cardIndex, isGroup) {
@@ -1770,6 +2012,7 @@ var CardProcessor = class {
     if (!isGroup) {
       actionsBar.classList.add("cards4links-actions-bar-float");
     }
+    actionsBar.addEventListener("mousedown", (e) => e.preventDefault());
     if (needsUpgrade) {
       const upgradeBtn = actionsBar.createEl("button", {
         cls: "cards4links-upgrade-btn clickable-icon",
@@ -1853,6 +2096,7 @@ var CardProcessor = class {
         );
       });
     }
+    this.addRaindropButton(actionsBar, data, cardIndex);
     this.addCarouselButtons(actionsBar, cardIndex, isGroup);
     const container = createDiv({
       cls: "cards4links-container",
@@ -1922,9 +2166,42 @@ var CardProcessor = class {
       parentEl.appendChild(container);
     }
   }
+  addRaindropButton(actionsBar, data, cardIndex) {
+    const { services } = this;
+    if (!(services == null ? void 0 : services.saveToRaindrop)) return;
+    const saved = Boolean(data.raindrop);
+    const button = actionsBar.createEl("button", {
+      cls: "cards4links-raindrop-save clickable-icon",
+      attr: { "aria-label": t(saved ? "aria.savedToRaindrop" : "aria.saveToRaindrop") }
+    });
+    if (saved) button.classList.add("cards4links-raindrop-saved");
+    button.appendChild(
+      createSvgIcon(
+        "0 0 24 24",
+        14,
+        ["path", { d: "M6 3h12v18l-6-5-6 5z", fill: saved ? "currentColor" : "none", stroke: "currentColor", "stroke-width": "2", "stroke-linejoin": "round" }]
+      )
+    );
+    button.addEventListener("click", (e) => {
+      var _a;
+      e.stopPropagation();
+      if (saved) {
+        new import_obsidian8.Notice(t("raindrop.alreadySaved"));
+        return;
+      }
+      button.toggleAttribute("disabled", true);
+      void ((_a = services.saveToRaindrop) == null ? void 0 : _a.call(services, data).then((id) => {
+        button.toggleAttribute("disabled", false);
+        if (id === null) return;
+        if (this.updateCardBlock(cardIndex, "raindrop", id)) {
+          new import_obsidian8.Notice(t("raindrop.saved", { count: 1 }));
+        }
+      }));
+    });
+  }
   addCarouselButtons(actionsBar, cardIndex, isGroup) {
-    const { cardSource } = this;
-    if (cardSource) {
+    const { services } = this;
+    if (services) {
       const addBtn = actionsBar.createEl("button", {
         cls: "cards4links-add-links clickable-icon",
         attr: { "aria-label": t(isGroup ? "aria.addLinks" : "aria.turnIntoCarousel") }
@@ -1938,7 +2215,7 @@ var CardProcessor = class {
       );
       addBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        new AddLinksModal(this.app, (links) => this.addLinks(cardSource, links)).open();
+        new AddLinksModal(this.app, (links) => this.addLinks(services, links)).open();
       });
     }
     if (isGroup) {
@@ -1961,12 +2238,12 @@ var CardProcessor = class {
     }
   }
   /** Returns the links still to be added: the ones that failed. */
-  addLinks(cardSource, links) {
+  addLinks(services, links) {
     return __async(this, null, function* () {
-      const { sections, failed } = yield cardSource.fetch(links);
+      const { sections, failed } = yield services.fetch(links);
       if (sections.length > 0) {
         if (!this.writeSections(appendSections(this.sections, sections))) return links;
-        cardSource.onCreated(sections.length);
+        services.onCreated(sections.length);
       }
       if (failed.length > 0) {
         new import_obsidian8.Notice(t("notice.linksNotAdded", { count: failed.length }));
@@ -2088,7 +2365,15 @@ var CardProcessor = class {
     return this.writeSections(newSections);
   }
   writeSections(newSections) {
+    var _a, _b;
     const newSource = joinSections(newSections);
+    const viewport = this.viewport;
+    if (viewport) {
+      const slides = (_a = viewport.firstElementChild) == null ? void 0 : _a.children;
+      const width = ((_b = slides == null ? void 0 : slides[0]) == null ? void 0 : _b.getBoundingClientRect().width) || 1;
+      const slide = Math.round(viewport.scrollLeft / width);
+      lastEdit = { source: newSource, slide, time: Date.now() };
+    }
     if (!this.replaceBlock(this.source, newSource)) return false;
     this.sections = newSections;
     this.source = newSource;
@@ -2109,11 +2394,13 @@ var CardProcessor = class {
       return false;
     }
     try {
-      editor.replaceRange(
-        formatCardBlock(block, newSource),
-        EditorExtensions.posFromIndex(text, block.start),
-        EditorExtensions.posFromIndex(text, block.end)
-      );
+      EditorExtensions.applyChanges(editor, text, [
+        {
+          start: block.start,
+          end: block.end,
+          content: formatCardBlock(block, newSource)
+        }
+      ]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
       new import_obsidian8.Notice(t("notice.errorUpdatingCard"));
@@ -2302,9 +2589,254 @@ var DescriptionInputModal = class extends import_obsidian8.Modal {
   }
 };
 
+// src/raindrop.ts
+var import_obsidian9 = require("obsidian");
+var API = "https://api.raindrop.io/rest/v1";
+var PAGE_SIZE = 25;
+var RaindropError = class extends Error {
+  constructor(kind, detail) {
+    super(`Raindrop ${kind}: ${detail}`);
+    this.kind = kind;
+    this.name = "RaindropError";
+  }
+};
+function webUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url : null;
+  } catch (e) {
+    return null;
+  }
+}
+function toBookmark(item) {
+  var _a, _b, _c;
+  const url = webUrl(item.link);
+  if (!url) return null;
+  return {
+    id: item._id,
+    url: url.href,
+    host: url.hostname,
+    title: ((_a = item.title) == null ? void 0 : _a.trim()) || url.hostname,
+    description: ((_b = item.excerpt) == null ? void 0 : _b.trim()) || void 0,
+    image: (_c = webUrl(item.cover)) == null ? void 0 : _c.href
+  };
+}
+function parseTags(text) {
+  const tags = text.split(",").map((tag) => tag.trim().replace(/^#/, ""));
+  return [...new Set(tags.filter(Boolean))];
+}
+var RaindropClient = class {
+  constructor(token) {
+    this.token = token;
+  }
+  /** Saves a link and returns its id; a link already saved is not duplicated. */
+  save(card, collectionId, tags) {
+    return __async(this, null, function* () {
+      var _a, _b;
+      const existing = yield this.request("POST", "/import/url/exists", {
+        urls: [card.url]
+      });
+      if ((_a = existing.ids) == null ? void 0 : _a.length) return existing.ids[0];
+      const { item } = yield this.request("POST", "/raindrop", __spreadValues({
+        link: card.url,
+        // Unquoted YAML titles such as 1984 are read as numbers
+        title: String(card.title),
+        excerpt: card.description,
+        cover: (_b = webUrl(card.image)) == null ? void 0 : _b.href,
+        collection: { $id: collectionId },
+        tags
+      }, card.description && card.image ? {} : { pleaseParse: {} }));
+      if (!item) throw new RaindropError("failed", "no item in the response");
+      return item._id;
+    });
+  }
+  /** Searches every collection; an empty query lists the latest bookmarks. */
+  search(query, page) {
+    return __async(this, null, function* () {
+      const params = new URLSearchParams({
+        page: String(page),
+        perpage: String(PAGE_SIZE),
+        sort: query ? "score" : "-created"
+      });
+      if (query) params.set("search", query);
+      const { items = [] } = yield this.request("GET", `/raindrops/0?${params.toString()}`);
+      return {
+        bookmarks: items.map(toBookmark).filter((b) => b !== null),
+        hasMore: items.length === PAGE_SIZE
+      };
+    });
+  }
+  /** Lists all collections, nested ones as "Parent / Child". */
+  collections() {
+    return __async(this, null, function* () {
+      var _a, _b;
+      const [roots, children] = yield Promise.all([
+        this.request("GET", "/collections"),
+        this.request("GET", "/collections/childrens")
+      ]);
+      const items = [...(_a = roots.items) != null ? _a : [], ...(_b = children.items) != null ? _b : []];
+      const byId = new Map(items.map((item) => [item._id, item]));
+      const path = (item) => {
+        var _a2, _b2, _c;
+        const names = [];
+        const seen = /* @__PURE__ */ new Set();
+        let current = item;
+        while (current && !seen.has(current._id)) {
+          seen.add(current._id);
+          names.unshift((_a2 = current.title) != null ? _a2 : "");
+          current = byId.get((_c = (_b2 = current.parent) == null ? void 0 : _b2.$id) != null ? _c : NaN);
+        }
+        return names.join(" / ");
+      };
+      return items.map((item) => ({ id: item._id, title: path(item) })).sort((a, b) => a.title.localeCompare(b.title));
+    });
+  }
+  request(method, path, body) {
+    return __async(this, null, function* () {
+      let response;
+      try {
+        response = yield (0, import_obsidian9.requestUrl)({
+          url: API + path,
+          method,
+          headers: { Authorization: `Bearer ${this.token}` },
+          contentType: "application/json",
+          body: body === void 0 ? void 0 : JSON.stringify(body),
+          throw: false
+        });
+      } catch (e) {
+        throw new RaindropError("failed", "network error");
+      }
+      const { status } = response;
+      if (status === 401 || status === 403) throw new RaindropError("auth", `status ${status}`);
+      if (status === 429) throw new RaindropError("limit", `status ${status}`);
+      if (status < 200 || status >= 300) throw new RaindropError("failed", `status ${status}`);
+      try {
+        return response.json;
+      } catch (e) {
+        throw new RaindropError("failed", "unreadable response");
+      }
+    });
+  }
+};
+
+// src/raindrop-search-modal.ts
+var import_obsidian10 = require("obsidian");
+var SEARCH_DELAY_MS = 350;
+var RaindropSearchModal = class extends import_obsidian10.Modal {
+  constructor(app, actions) {
+    super(app);
+    this.actions = actions;
+    this.query = "";
+    this.page = 0;
+    /** Latest request; answers to older ones are dropped. */
+    this.requestId = 0;
+    this.timer = 0;
+    /** Selection survives a new search. */
+    this.selected = /* @__PURE__ */ new Map();
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass("cards4links-modal");
+    contentEl.createEl("h2", { text: t("raindrop.searchTitle") });
+    const input = contentEl.createEl("input", {
+      cls: "cards4links-raindrop-search",
+      attr: {
+        type: "search",
+        placeholder: t("raindrop.searchPlaceholder"),
+        "aria-label": t("raindrop.searchPlaceholder")
+      }
+    });
+    input.addEventListener("input", () => {
+      window.clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => {
+        this.query = input.value.trim();
+        void this.load(0);
+      }, SEARCH_DELAY_MS);
+    });
+    input.focus();
+    this.listEl = contentEl.createDiv({ cls: "cards4links-raindrop-list" });
+    this.statusEl = contentEl.createDiv({
+      cls: "cards4links-raindrop-status",
+      attr: { role: "status" }
+    });
+    new import_obsidian10.Setting(contentEl).addButton((btn) => {
+      this.moreButton = btn;
+      btn.setButtonText(t("raindrop.loadMore")).setDisabled(true);
+      btn.onClick(() => {
+        void this.load(this.page + 1);
+      });
+    }).addButton((btn) => {
+      this.insertButton = btn;
+      btn.setCta();
+      btn.onClick(() => {
+        void this.insert();
+      });
+    });
+    this.updateInsertButton();
+    void this.load(0);
+  }
+  load(page) {
+    return __async(this, null, function* () {
+      const id = ++this.requestId;
+      this.statusEl.setText(t("raindrop.searching"));
+      this.moreButton.setDisabled(true);
+      if (page === 0) this.listEl.empty();
+      try {
+        const result = yield this.actions.search(this.query, page);
+        if (id !== this.requestId) return;
+        this.page = page;
+        for (const bookmark of result.bookmarks) this.renderRow(bookmark);
+        this.moreButton.setDisabled(!result.hasMore);
+        const isEmpty = this.listEl.childElementCount === 0;
+        this.statusEl.setText(isEmpty ? t("raindrop.noResults") : "");
+      } catch (e) {
+        if (id !== this.requestId) return;
+        this.statusEl.setText(this.actions.describeError(e));
+        this.moreButton.setDisabled(page === 0);
+      }
+    });
+  }
+  renderRow(bookmark) {
+    const row = this.listEl.createEl("label", { cls: "cards4links-raindrop-row" });
+    const checkbox = row.createEl("input", { attr: { type: "checkbox" } });
+    checkbox.checked = this.selected.has(bookmark.id);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) this.selected.set(bookmark.id, bookmark);
+      else this.selected.delete(bookmark.id);
+      this.updateInsertButton();
+    });
+    const text = row.createDiv({ cls: "cards4links-raindrop-text" });
+    text.createDiv({ cls: "cards4links-raindrop-title", text: bookmark.title });
+    text.createDiv({ cls: "cards4links-raindrop-host", text: bookmark.host });
+  }
+  updateInsertButton() {
+    const count2 = this.selected.size;
+    this.insertButton.setButtonText(t(count2 > 1 ? "raindrop.insertCarousel" : "raindrop.insertCard", { count: count2 })).setDisabled(count2 === 0);
+  }
+  insert() {
+    return __async(this, null, function* () {
+      this.insertButton.setDisabled(true);
+      try {
+        yield this.actions.insert([...this.selected.values()]);
+        this.close();
+      } catch (e) {
+        console.error("Cards4Links: failed to insert bookmarks", e);
+        this.statusEl.setText(this.actions.describeError(e));
+        this.updateInsertButton();
+      }
+    });
+  }
+  onClose() {
+    this.requestId++;
+    window.clearTimeout(this.timer);
+    this.contentEl.empty();
+  }
+};
+
 // src/hover-enhance.ts
 var import_view = require("@codemirror/view");
-var import_obsidian9 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 var SHOW_DELAY_MS = 150;
 var HIDE_DELAY_MS = 150;
 var POPOVER_MARGIN = 16;
@@ -2488,7 +3020,7 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         const button = popover.createEl("button", {
           cls: "cards4links-hover-convert"
         });
-        (0, import_obsidian9.setIcon)(button, "wand-2");
+        (0, import_obsidian11.setIcon)(button, "wand-2");
         button.createSpan({ text: t("hover.convertButton") });
         button.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -2611,7 +3143,17 @@ var CARD_MILESTONES = [
   { threshold: 50, key: "milestone.50" },
   { threshold: 100, key: "milestone.100" }
 ];
-var Cards4Links = class extends import_obsidian10.Plugin {
+function readUnsavedCard(section) {
+  try {
+    const yaml = (0, import_obsidian12.parseYaml)(section);
+    if (!(yaml == null ? void 0 : yaml.url) || !yaml.title || yaml.raindrop) return null;
+    const { url, title, description, image } = yaml;
+    return { url, title, description, image };
+  } catch (e) {
+    return null;
+  }
+}
+var Cards4Links = class extends import_obsidian12.Plugin {
   constructor() {
     super(...arguments);
     this.onPaste = (evt, editor) => __async(this, null, function* () {
@@ -2674,7 +3216,7 @@ var Cards4Links = class extends import_obsidian10.Plugin {
       );
       if (!this.settings.welcomeShown) {
         window.setTimeout(() => {
-          new import_obsidian10.Notice(t("notice.welcome"));
+          new import_obsidian12.Notice(t("notice.welcome"));
           this.settings.welcomeShown = true;
           void this.saveSettings();
         }, WELCOME_DELAY_MS);
@@ -2697,7 +3239,8 @@ var Cards4Links = class extends import_obsidian10.Plugin {
                 this.app.workspace.getActiveFile()
               );
             }),
-            onCreated: (count2) => this.onCardsCreated(count2)
+            onCreated: (count2) => this.onCardsCreated(count2),
+            saveToRaindrop: this.settings.raindropEnabled ? (card) => this.saveToRaindrop(card) : void 0
           }
         );
         processor.run(source, el, () => ctx.getSectionInfo(el));
@@ -2747,6 +3290,24 @@ var Cards4Links = class extends import_obsidian10.Plugin {
         return;
       },
       hotkeys: [{ modifiers: ["Mod", "Shift"], key: "c" }]
+    });
+    this.addCommand({
+      id: "save-note-to-raindrop",
+      name: t("command.saveNoteToRaindrop"),
+      editorCheckCallback: (checking, editor) => {
+        if (!this.settings.raindropEnabled || !navigator.onLine) return false;
+        if (!checking) void this.saveNoteToRaindrop(editor);
+        return true;
+      }
+    });
+    this.addCommand({
+      id: "insert-from-raindrop",
+      name: t("command.insertFromRaindrop"),
+      editorCheckCallback: (checking, editor) => {
+        if (!this.settings.raindropEnabled || !navigator.onLine) return false;
+        if (!checking) this.openRaindropSearch(editor);
+        return true;
+      }
     });
     this.addCommand({
       id: "open-settings",
@@ -2808,7 +3369,7 @@ var Cards4Links = class extends import_obsidian10.Plugin {
       const text = EditorExtensions.getSelectedText(editor);
       const links = findLinks(text);
       if (links.length < 2) {
-        new import_obsidian10.Notice(t("notice.selectTwoUrls"));
+        new import_obsidian12.Notice(t("notice.selectTwoUrls"));
         return;
       }
       this.isolateLinks(editor, text, links);
@@ -2832,10 +3393,22 @@ var Cards4Links = class extends import_obsidian10.Plugin {
     });
   }
   upgradeOldCards(editor) {
+    const count2 = this.rewriteBlocks(
+      editor,
+      (source) => addMissingViews(source, this.settings.defaultView)
+    );
+    if (count2 === 0) {
+      new import_obsidian12.Notice(t("notice.noOldCards"));
+      return;
+    }
+    new import_obsidian12.Notice(t("notice.updatedCards", { count: count2 }));
+  }
+  /** Rewrites the blocks for which `update` returns a new source. */
+  rewriteBlocks(editor, update) {
     const text = editor.getValue();
     const replacements = [];
     for (const block of findCardBlocks(text)) {
-      const source = addMissingViews(block.source, this.settings.defaultView);
+      const source = update(block.source);
       if (source === null) continue;
       replacements.push({
         start: block.start,
@@ -2843,22 +3416,89 @@ var Cards4Links = class extends import_obsidian10.Plugin {
         content: formatCardBlock(block, source)
       });
     }
-    if (replacements.length === 0) {
-      new import_obsidian10.Notice(t("notice.noOldCards"));
+    EditorExtensions.applyChanges(editor, text, replacements);
+    return replacements.length;
+  }
+  /** Client for the token chosen in settings, or null when there is none. */
+  getRaindrop() {
+    var _a;
+    const { raindropSecret } = this.settings;
+    const token = raindropSecret ? (_a = this.app.secretStorage.getSecret(raindropSecret)) == null ? void 0 : _a.trim() : null;
+    return token ? new RaindropClient(token) : null;
+  }
+  describeRaindropError(error) {
+    console.error("Cards4Links: Raindrop request failed", error);
+    const kind = error instanceof RaindropError ? error.kind : "failed";
+    return t(`raindrop.error.${kind}`);
+  }
+  saveToRaindrop(card) {
+    return __async(this, null, function* () {
+      const client = this.getRaindrop();
+      if (!client) {
+        new import_obsidian12.Notice(t("raindrop.noToken"));
+        return null;
+      }
+      try {
+        return yield client.save(
+          card,
+          this.settings.raindropCollection.id,
+          parseTags(this.settings.raindropTags)
+        );
+      } catch (e) {
+        new import_obsidian12.Notice(this.describeRaindropError(e));
+        return null;
+      }
+    });
+  }
+  /** Saves every card of the note that has no Raindrop id yet. */
+  saveNoteToRaindrop(editor) {
+    return __async(this, null, function* () {
+      const cards = /* @__PURE__ */ new Map();
+      for (const block of findCardBlocks(editor.getValue())) {
+        for (const section of splitSections(block.source)) {
+          const card = readUnsavedCard(section);
+          if (card) cards.set(card.url, card);
+        }
+      }
+      if (cards.size === 0) {
+        new import_obsidian12.Notice(t("raindrop.nothingToSave"));
+        return;
+      }
+      new import_obsidian12.Notice(t("raindrop.saving", { count: cards.size }));
+      const ids = /* @__PURE__ */ new Map();
+      for (const card of cards.values()) {
+        const id = yield this.saveToRaindrop(card);
+        if (id === null) break;
+        ids.set(card.url, id);
+      }
+      if (ids.size === 0) return;
+      this.rewriteBlocks(editor, (source) => {
+        const sections = splitSections(source);
+        const updated = sections.map((section) => {
+          var _a, _b;
+          const id = ids.get((_b = (_a = readUnsavedCard(section)) == null ? void 0 : _a.url) != null ? _b : "");
+          return id === void 0 ? section : setField(section, "raindrop", id);
+        });
+        return updated.some((s, i) => s !== sections[i]) ? joinSections(updated) : null;
+      });
+      new import_obsidian12.Notice(t("raindrop.saved", { count: ids.size }));
+    });
+  }
+  openRaindropSearch(editor) {
+    const client = this.getRaindrop();
+    if (!client) {
+      new import_obsidian12.Notice(t("raindrop.noToken"));
       return;
     }
-    replacements.reverse();
-    for (const r of replacements) {
-      editor.replaceRange(
-        r.content,
-        EditorExtensions.posFromIndex(text, r.start),
-        EditorExtensions.posFromIndex(text, r.end)
-      );
-    }
-    new import_obsidian10.Notice(t("notice.updatedCards", { count: replacements.length }));
+    const sourceFile = this.app.workspace.getActiveFile();
+    new RaindropSearchModal(this.app, {
+      search: (query, page) => client.search(query, page),
+      insert: (bookmarks) => this.makeGenerator(editor).insertBookmarks(bookmarks, sourceFile),
+      describeError: (e) => this.describeRaindropError(e)
+    }).open();
   }
   getEditor() {
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian10.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian12.MarkdownView);
     return view == null ? void 0 : view.editor;
   }
   makeGenerator(editor) {
@@ -2899,7 +3539,7 @@ var Cards4Links = class extends import_obsidian10.Plugin {
     for (const milestone of CARD_MILESTONES) {
       if (newTotal >= milestone.threshold && !this.settings.milestonesShown.includes(milestone.threshold)) {
         this.settings.milestonesShown.push(milestone.threshold);
-        new import_obsidian10.Notice(t(milestone.key));
+        new import_obsidian12.Notice(t(milestone.key));
       }
     }
     void this.saveSettings();

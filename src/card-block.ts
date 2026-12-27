@@ -141,8 +141,8 @@ export function joinSections(sections: string[]): string {
 /** Sets a field in a card section, quoting text so it stays valid YAML. */
 export function setField(
   section: string,
-  field: "watched" | "view" | "image" | "description",
-  value: boolean | string
+  field: "watched" | "view" | "image" | "description" | "raindrop",
+  value: boolean | string | number
 ): string {
   const quoted = field === "image" || field === "description";
   const newLine = `${field}: ${quoted ? JSON.stringify(value) : value}`;

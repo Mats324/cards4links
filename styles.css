@@ -245,8 +245,9 @@
   height: 100%;
 }
 
+/* On the left: Obsidian puts its "edit block" button at the top right */
 .cards4links-card-wrapper .cards4links-actions-bar {
-  justify-content: flex-end;
+  justify-content: flex-start;
   padding: 0 var(--size-2-2);
 }
 
@@ -804,4 +805,52 @@
 
 .cards4links-cache-ok {
   color: var(--color-green);
+}
+
+/* Raindrop */
+.cards4links-actions-bar .cards4links-raindrop-saved {
+  color: var(--interactive-accent);
+}
+
+.cards4links-raindrop-search {
+  width: 100%;
+  margin-bottom: var(--size-4-2);
+}
+
+.cards4links-raindrop-list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.cards4links-raindrop-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.cards4links-raindrop-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.cards4links-raindrop-text {
+  min-width: 0;
+}
+
+.cards4links-raindrop-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cards4links-raindrop-host,
+.cards4links-raindrop-status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.cards4links-raindrop-status {
+  padding: var(--size-4-2) 0;
 }
