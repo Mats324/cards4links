@@ -1194,6 +1194,43 @@ function extractUrlFromLink(link) {
 
 // src/editor-extensions.ts
 var EditorExtensions = class {
+  /**
+   * Writes to the note without moving the page. Obsidian's own `replaceRange`
+   * and `transaction` always scroll to the cursor, wherever it was left.
+   */
+  static applyChanges(editor, text, changes) {
+    const minimal = changes.map((change) => this.shrink(text, change));
+    const view = editor.cm;
+    if (view) {
+      view.dispatch({
+        changes: minimal.map((c) => ({ from: c.start, to: c.end, insert: c.content }))
+      });
+      return;
+    }
+    for (const c of [...minimal].reverse()) {
+      editor.replaceRange(
+        c.content,
+        this.posFromIndex(text, c.start),
+        this.posFromIndex(text, c.end)
+      );
+    }
+  }
+  /** Drops the unchanged ends, so a cursor inside them stays in place. */
+  static shrink(text, { start, end, content }) {
+    const old = text.slice(start, end);
+    const max = Math.min(old.length, content.length);
+    let head = 0;
+    while (head < max && old[head] === content[head]) head++;
+    let tail = 0;
+    while (tail < max - head && old[old.length - 1 - tail] === content[content.length - 1 - tail]) {
+      tail++;
+    }
+    return {
+      start: start + head,
+      end: end - tail,
+      content: content.slice(head, content.length - tail)
+    };
+  }
   static getSelectedText(editor) {
     if (!editor.somethingSelected()) {
       const bounds = this.getWordBoundaries(editor);
@@ -1447,11 +1484,9 @@ var CardGenerator = class {
       );
       return false;
     }
-    this.editor.replaceRange(
-      content,
-      EditorExtensions.posFromIndex(text, start),
-      EditorExtensions.posFromIndex(text, start + placeholder.length)
-    );
+    EditorExtensions.applyChanges(this.editor, text, [
+      { start, end: start + placeholder.length, content }
+    ]);
     return true;
   }
   generateCodeBlock(md) {
@@ -1614,6 +1649,8 @@ function detectContentType(host) {
   ];
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
+var REDRAW_WINDOW_MS = 2e3;
+var lastEdit = null;
 var YamlParseError = class extends Error {
   constructor(msg) {
     super(msg);
@@ -1638,6 +1675,7 @@ var CardProcessor = class {
     this.cardSource = cardSource;
     this.source = "";
     this.sections = [];
+    this.viewport = null;
     this.getSection = () => null;
   }
   run(source, el, getSection) {
@@ -1664,6 +1702,7 @@ var CardProcessor = class {
         cls: "cards4links-carousel-viewport",
         attr: { "aria-live": "off" }
       });
+      this.viewport = viewport;
       const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
       for (let i = 0; i < this.sections.length; i++) {
         const slide = track.createDiv({
@@ -1726,7 +1765,18 @@ var CardProcessor = class {
         )
       );
       this.setupCarouselNav(viewport, dotsContainer, prevBtn, nextBtn);
+      this.restoreSlide(viewport, track);
     }
+  }
+  restoreSlide(viewport, track) {
+    if (!lastEdit || Date.now() - lastEdit.time > REDRAW_WINDOW_MS || !isSameSource(lastEdit.source, this.source)) {
+      return;
+    }
+    const index = Math.min(lastEdit.slide, track.children.length - 1);
+    window.requestAnimationFrame(() => {
+      const slide = track.children[index];
+      viewport.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
+    });
   }
   parseYaml(source) {
     var _a;
@@ -1770,6 +1820,7 @@ var CardProcessor = class {
     if (!isGroup) {
       actionsBar.classList.add("cards4links-actions-bar-float");
     }
+    actionsBar.addEventListener("mousedown", (e) => e.preventDefault());
     if (needsUpgrade) {
       const upgradeBtn = actionsBar.createEl("button", {
         cls: "cards4links-upgrade-btn clickable-icon",
@@ -2088,7 +2139,15 @@ var CardProcessor = class {
     return this.writeSections(newSections);
   }
   writeSections(newSections) {
+    var _a, _b;
     const newSource = joinSections(newSections);
+    const viewport = this.viewport;
+    if (viewport) {
+      const slides = (_a = viewport.firstElementChild) == null ? void 0 : _a.children;
+      const width = ((_b = slides == null ? void 0 : slides[0]) == null ? void 0 : _b.getBoundingClientRect().width) || 1;
+      const slide = Math.round(viewport.scrollLeft / width);
+      lastEdit = { source: newSource, slide, time: Date.now() };
+    }
     if (!this.replaceBlock(this.source, newSource)) return false;
     this.sections = newSections;
     this.source = newSource;
@@ -2109,11 +2168,13 @@ var CardProcessor = class {
       return false;
     }
     try {
-      editor.replaceRange(
-        formatCardBlock(block, newSource),
-        EditorExtensions.posFromIndex(text, block.start),
-        EditorExtensions.posFromIndex(text, block.end)
-      );
+      EditorExtensions.applyChanges(editor, text, [
+        {
+          start: block.start,
+          end: block.end,
+          content: formatCardBlock(block, newSource)
+        }
+      ]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
       new import_obsidian8.Notice(t("notice.errorUpdatingCard"));
@@ -2847,14 +2908,7 @@ var Cards4Links = class extends import_obsidian10.Plugin {
       new import_obsidian10.Notice(t("notice.noOldCards"));
       return;
     }
-    replacements.reverse();
-    for (const r of replacements) {
-      editor.replaceRange(
-        r.content,
-        EditorExtensions.posFromIndex(text, r.start),
-        EditorExtensions.posFromIndex(text, r.end)
-      );
-    }
+    EditorExtensions.applyChanges(editor, text, replacements);
     new import_obsidian10.Notice(t("notice.updatedCards", { count: replacements.length }));
   }
   getEditor() {

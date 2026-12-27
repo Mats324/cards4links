@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CardProcessor } from "../src/card-processor";
-import { FakeApp, FakeEditor, makePlugin } from "./mocks/fakes";
+import { EditorExtensions } from "../src/editor-extensions";
+import { FakeApp, FakeEditor, makePlugin, renderCard } from "./mocks/fakes";
 import { notices, parseYaml } from "./mocks/obsidian";
 
 const card = "url: https://aaa.com\ntitle: A\nwatched: false\nview: card";
@@ -132,5 +133,44 @@ describe("identical cards", () => {
 
   it("still updates a card when Obsidian gives no position", () => {
     expect(clickSecond(fenced(card), null)).toBe(fenced(watched));
+  });
+});
+
+describe("writing without moving the page", () => {
+  const watched = card.replace("false", "true");
+
+  it("never uses Obsidian's scrolling writes and touches only what changed", async () => {
+    const app = new FakeApp();
+    const editor = (app.editor = new FakeEditor(`intro\n${fenced(card)}\nend`));
+    editor.replaceRange = () => {
+      throw new Error("scrolls to the cursor");
+    };
+    const { root } = await renderCard(app, card);
+    root.querySelector<HTMLElement>(".cards4links-watch-toggle")!.click();
+    expect(editor.text).toBe(`intro\n${fenced(watched)}\nend`);
+
+    const [spec] = editor.cm.dispatched;
+    expect(Object.keys(spec)).toEqual(["changes"]);
+    const [{ from, to }] = spec.changes as { from: number; to: number }[];
+    expect(to - from).toBeLessThanOrEqual("false".length);
+  });
+
+  it("falls back to the public API when CodeMirror is not reachable", () => {
+    const editor = new FakeEditor(fenced(card));
+    Object.assign(editor, { cm: undefined });
+    const text = editor.text;
+    const at = (word: string) => text.indexOf(word);
+    EditorExtensions.applyChanges(editor.asEditor(), text, [
+      { start: at("A\n"), end: at("A\n") + 1, content: "longer" },
+      { start: at("false"), end: at("false") + 5, content: "true" },
+    ]);
+    expect(editor.text).toBe(fenced(watched.replace("title: A", "title: longer")));
+  });
+
+  it("keeps the focus where it is when a button is pressed", async () => {
+    const { root } = await renderCard(new FakeApp(), card);
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    root.querySelector(".cards4links-watch-toggle")!.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
   });
 });

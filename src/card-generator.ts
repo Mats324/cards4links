@@ -127,11 +127,9 @@ export class CardGenerator {
       return false;
     }
 
-    this.editor.replaceRange(
-      content,
-      EditorExtensions.posFromIndex(text, start),
-      EditorExtensions.posFromIndex(text, start + placeholder.length)
-    );
+    EditorExtensions.applyChanges(this.editor, text, [
+      { start, end: start + placeholder.length, content },
+    ]);
     return true;
   }
 

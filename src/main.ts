@@ -8,7 +8,7 @@ import { CardGenerator } from "./card-generator";
 import { CardProcessor } from "./card-processor";
 import { isUrl, isImage, findLinks, hasOnlyLinks, LinkMatch } from "./utils";
 import { addMissingViews, findCardBlocks, formatCardBlock } from "./card-block";
-import { EditorExtensions } from "./editor-extensions";
+import { EditorExtensions, TextChange } from "./editor-extensions";
 import { hoverEnhanceExtension } from "./hover-enhance";
 import type { HoverConvertPayload } from "./hover-enhance";
 import { LanguageSetting, TKey, resolveLang, setLanguage as applyLang, t } from "./i18n";
@@ -293,7 +293,7 @@ export default class Cards4Links extends Plugin {
 
   private upgradeOldCards(editor: Editor): void {
     const text = editor.getValue();
-    const replacements: { start: number; end: number; content: string }[] = [];
+    const replacements: TextChange[] = [];
 
     for (const block of findCardBlocks(text)) {
       const source = addMissingViews(block.source, this.settings.defaultView);
@@ -310,14 +310,7 @@ export default class Cards4Links extends Plugin {
       return;
     }
 
-    replacements.reverse();
-    for (const r of replacements) {
-      editor.replaceRange(
-        r.content,
-        EditorExtensions.posFromIndex(text, r.start),
-        EditorExtensions.posFromIndex(text, r.end)
-      );
-    }
+    EditorExtensions.applyChanges(editor, text, replacements);
 
     new Notice(t("notice.updatedCards", { count: replacements.length }));
   }

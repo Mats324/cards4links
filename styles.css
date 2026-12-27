@@ -245,8 +245,9 @@
   height: 100%;
 }
 
+/* On the left: Obsidian puts its "edit block" button at the top right */
 .cards4links-card-wrapper .cards4links-actions-bar {
-  justify-content: flex-end;
+  justify-content: flex-start;
   padding: 0 var(--size-2-2);
 }
 

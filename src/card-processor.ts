@@ -9,6 +9,7 @@ import {
   appendSections,
   findRenderedBlock,
   formatCardBlock,
+  isSameSource,
   joinSections,
   removeSection,
   setField,
@@ -48,6 +49,11 @@ function detectContentType(host: string | undefined): ContentType {
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
 
+const REDRAW_WINDOW_MS = 2000;
+
+/** Carousel position at the latest edit, for the block drawn in its place. */
+let lastEdit: { source: string; slide: number; time: number } | null = null;
+
 class YamlParseError extends Error {
   constructor(msg: string) {
     super(msg);
@@ -70,6 +76,7 @@ export interface CardSource {
 export class CardProcessor {
   private source: string = "";
   private sections: string[] = [];
+  private viewport: HTMLElement | null = null;
   private getSection: () => MarkdownSectionInformation | null = () => null;
 
   constructor(
@@ -113,6 +120,8 @@ export class CardProcessor {
         cls: "cards4links-carousel-viewport",
         attr: { "aria-live": "off" },
       });
+
+      this.viewport = viewport;
 
       const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
 
@@ -178,7 +187,23 @@ export class CardProcessor {
       );
 
       this.setupCarouselNav(viewport, dotsContainer, prevBtn, nextBtn);
+      this.restoreSlide(viewport, track);
     }
+  }
+
+  private restoreSlide(viewport: HTMLElement, track: HTMLElement): void {
+    if (
+      !lastEdit ||
+      Date.now() - lastEdit.time > REDRAW_WINDOW_MS ||
+      !isSameSource(lastEdit.source, this.source)
+    ) {
+      return;
+    }
+    const index = Math.min(lastEdit.slide, track.children.length - 1);
+    window.requestAnimationFrame(() => {
+      const slide = track.children[index] as HTMLElement;
+      viewport.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
+    });
   }
 
   private parseYaml(source: string): LinkMetadata {
@@ -238,6 +263,9 @@ export class CardProcessor {
     if (!isGroup) {
       actionsBar.classList.add("cards4links-actions-bar-float");
     }
+
+    // Keep the focus, and on phones the keyboard, as they are
+    actionsBar.addEventListener("mousedown", (e) => e.preventDefault());
 
     if (needsUpgrade) {
       const upgradeBtn = actionsBar.createEl("button", {
@@ -595,6 +623,14 @@ export class CardProcessor {
   private writeSections(newSections: string[]): boolean {
     const newSource = joinSections(newSections);
 
+    // Writing redraws the block: tell the new carousel which slide to show
+    const viewport = this.viewport;
+    if (viewport) {
+      const slides = viewport.firstElementChild?.children;
+      const width = slides?.[0]?.getBoundingClientRect().width || 1;
+      const slide = Math.round(viewport.scrollLeft / width);
+      lastEdit = { source: newSource, slide, time: Date.now() };
+    }
     if (!this.replaceBlock(this.source, newSource)) return false;
 
     this.sections = newSections;
@@ -619,11 +655,13 @@ export class CardProcessor {
     }
 
     try {
-      editor.replaceRange(
-        formatCardBlock(block, newSource),
-        EditorExtensions.posFromIndex(text, block.start),
-        EditorExtensions.posFromIndex(text, block.end)
-      );
+      EditorExtensions.applyChanges(editor, text, [
+        {
+          start: block.start,
+          end: block.end,
+          content: formatCardBlock(block, newSource),
+        },
+      ]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
       new Notice(t("notice.errorUpdatingCard"));
