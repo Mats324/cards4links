@@ -1,3 +1,5 @@
+import type { CardView } from "./settings";
+
 export type ContentType = "video" | "article";
 
 export interface LinkMetadata {
@@ -9,7 +11,7 @@ export interface LinkMetadata {
   image?: string;
   imageLocal?: string;
   watched?: boolean;
-  view?: "card" | "compact" | "minimal" | "carousel";
+  view?: CardView;
   contentType?: ContentType;
   /** Id of the matching Raindrop bookmark. */
   raindrop?: number;
@@ -27,16 +29,12 @@ export class MetadataParser {
 
   async parse(): Promise<LinkMetadata | undefined> {
     const title = this.getTitle()
-      ?.replace(/\r\n|\n|\r/g, "")
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
+      ?.replace(/\s+/g, " ")
       .trim();
     if (!title) return;
 
     const description = this.getDescription()
-      ?.replace(/\r\n|\n|\r/g, "")
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
+      ?.replace(/\s+/g, " ")
       .trim();
     const { hostname } = new URL(this.url);
     const favicon = await this.getFavicon();

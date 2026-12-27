@@ -1,7 +1,7 @@
 import type { App, Editor, EditorPosition } from "obsidian";
 import Cards4Links from "../../src/main";
 import { DEFAULT_SETTINGS, type Cards4LinksSettings } from "../../src/settings";
-import { TFile, TFolder } from "./obsidian";
+import { Menu, TFile, TFolder } from "./obsidian";
 
 /** In-memory editor. `|` in the initial text marks the selection or cursor. */
 export class FakeEditor {
@@ -140,6 +140,7 @@ interface PluginInternals {
   upgradeOldCards(editor: Editor): void;
   saveNoteToRaindrop(editor: Editor): Promise<void>;
   openRaindropSearch(editor: Editor): void;
+  openCardCreator(editor: Editor): void;
 }
 
 /** Plugin instance with default settings, skipping Obsidian's lifecycle. */
@@ -177,4 +178,15 @@ export async function renderCard(
   run(source, root, { getSectionInfo: () => null });
   await flush();
   return { root, plugin };
+}
+
+/** Opens the "more actions" menu of a card. */
+export function openMenu(root: HTMLElement, card = 0) {
+  root.querySelectorAll<HTMLElement>(".cards4links-more")[card].click();
+  const { items } = Menu.latest;
+  return {
+    titles: items.map((item) => item.title),
+    checked: items.filter((item) => item.checked).map((item) => item.title),
+    choose: (title: string) => items.find((item) => item.title === title)!.click(),
+  };
 }

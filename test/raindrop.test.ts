@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findCardBlocks, splitSections } from "../src/card-block";
 import { parseTags, RaindropClient } from "../src/raindrop";
 import type { Cards4LinksSettings } from "../src/settings";
-import { FakeApp, FakeEditor, flush, makePlugin, renderCard } from "./mocks/fakes";
+import { FakeApp, FakeEditor, flush, makePlugin, openMenu, renderCard } from "./mocks/fakes";
 import { notices, parseYaml, requestUrl } from "./mocks/obsidian";
 
 interface Request {
@@ -86,12 +86,13 @@ describe("saving one card", () => {
   async function setup(source: string, settings = enabled, prefix = "") {
     const app = appWith(fenced(source, prefix));
     const { root } = await renderCard(app, source, settings);
-    const buttons = () => root.querySelectorAll<HTMLElement>(".cards4links-raindrop-save");
+    const raindropItem = (index = 0) =>
+      openMenu(root, index).titles.find((title) => title.includes("Raindrop"));
     const save = async (index = 0) => {
-      buttons()[index].click();
+      openMenu(root, index).choose(raindropItem(index)!);
       await flush();
     };
-    return { app, buttons, save };
+    return { app, raindropItem, save };
   }
 
   it("sends the card and stores its id in the note", async () => {
@@ -128,8 +129,8 @@ describe("saving one card", () => {
   });
 
   it("does not send a card marked as saved", async () => {
-    const { save, buttons } = await setup(card("aaa", "\nraindrop: 5"));
-    expect(buttons()[0].getAttribute("aria-label")).toBe("Saved to Raindrop");
+    const { save, raindropItem } = await setup(card("aaa", "\nraindrop: 5"));
+    expect(raindropItem()).toBe("Saved to Raindrop");
     await save();
     expect(requestUrl).not.toHaveBeenCalled();
   });
@@ -140,11 +141,10 @@ describe("saving one card", () => {
     [500, "Couldn't reach"],
   ])("reports status %i and leaves the note alone", async (code, message) => {
     status = code;
-    const { app, save, buttons } = await setup(card("aaa"));
+    const { app, save } = await setup(card("aaa"));
     await save();
     expect(notices.at(-1)).toContain(message);
     expect(app.editor!.text).toBe(fenced(card("aaa")));
-    expect(buttons()[0].hasAttribute("disabled")).toBe(false);
   });
 
   it("asks for the token when it is missing", async () => {
@@ -155,8 +155,8 @@ describe("saving one card", () => {
   });
 
   it("offers nothing when Raindrop is off, as by default", async () => {
-    const { buttons } = await setup(card("aaa"), {});
-    expect(buttons()).toHaveLength(0);
+    const { raindropItem } = await setup(card("aaa"), {});
+    expect(raindropItem()).toBeUndefined();
   });
 });
 

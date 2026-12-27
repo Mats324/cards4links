@@ -5,7 +5,9 @@ import {
   DEFAULT_SETTINGS,
 } from "./settings";
 import { CardGenerator } from "./card-generator";
+import { CardEditModal } from "./card-edit-modal";
 import { CardProcessor } from "./card-processor";
+import { hostOf } from "./card-view";
 import { isUrl, isImage, findLinks, hasOnlyLinks, LinkMatch } from "./utils";
 import {
   addMissingViews,
@@ -87,12 +89,7 @@ export default class Cards4Links extends Plugin {
     this.registerMarkdownCodeBlockProcessor("cardlink", (source, el, ctx) => {
       const processor = new CardProcessor(
         this.app,
-        this.settings.thumbnailPosition,
-        this.settings.defaultView,
-        this.settings.theme,
-        this.settings.cacheImages,
-        this.settings.cacheTTL,
-        this.settings.enableWatched,
+        this.settings,
         {
           fetch: async (links) => {
             const editor = this.getEditor();
@@ -101,6 +98,10 @@ export default class Cards4Links extends Plugin {
               links,
               this.app.workspace.getActiveFile()
             );
+          },
+          fetchMetadata: async (url) => {
+            const editor = this.getEditor();
+            return editor && this.makeGenerator(editor).fetchMetadata(url);
           },
           onCreated: (count) => this.onCardsCreated(count),
           saveToRaindrop: this.settings.raindropEnabled
@@ -128,6 +129,14 @@ export default class Cards4Links extends Plugin {
       name: t("command.pasteAndEnhance"),
       editorCallback: async (editor: Editor) => {
         await this.manualPasteAndEnhance(editor);
+      },
+    });
+
+    this.addCommand({
+      id: "create-card",
+      name: t("command.createCard"),
+      editorCallback: (editor: Editor) => {
+        this.openCardCreator(editor);
       },
     });
 
@@ -195,6 +204,30 @@ export default class Cards4Links extends Plugin {
         setting.openTabById("cards-for-links");
       },
     });
+  }
+
+  /** Opens the card window; a link at the cursor is replaced by the card. */
+  private openCardCreator(editor: Editor): void {
+    const text = EditorExtensions.getSelectedText(editor);
+    const links = findLinks(text);
+    const link = links.length === 1 ? links[0] : null;
+    if (link) this.isolateLinks(editor, text, links);
+    else editor.setCursor(editor.getCursor("to"));
+
+    const { defaultView, theme, thumbnailPosition } = this.settings;
+    const sourceFile = this.app.workspace.getActiveFile();
+    const generator = this.makeGenerator(editor);
+    new CardEditModal(this.app, {
+      isNew: true,
+      card: { url: link?.url ?? "", title: "", description: "", image: "" },
+      look: { view: defaultView, theme, thumbnail: thumbnailPosition },
+      canChooseView: true,
+      fetch: (url) => generator.fetchMetadata(url),
+      save: async (card, view) => {
+        await generator.insertCards([{ ...card, host: hostOf(card.url) }], view, sourceFile);
+        return true;
+      },
+    }).open();
   }
 
   private async enhanceSelected(editor: Editor): Promise<void> {
@@ -298,6 +331,16 @@ export default class Cards4Links extends Plugin {
 
   private onEditorMenu = (menu: Menu): void => {
     if (!this.settings.showInMenuItem) return;
+
+    menu.addItem((item) => {
+      item
+        .setTitle(t("command.createCard"))
+        .setIcon("square-pen")
+        .onClick(() => {
+          const editor = this.getEditor();
+          if (editor) this.openCardCreator(editor);
+        });
+    });
 
     menu.addItem((item) => {
       item

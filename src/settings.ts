@@ -6,7 +6,10 @@ import { LanguageSetting, t } from "./i18n";
 import type { RaindropCollection } from "./raindrop";
 
 export type ThumbnailPosition = "right" | "left" | "none";
-export type CardView = "card" | "compact" | "minimal" | "carousel";
+/** Views for one card; "carousel" and "grid" are for groups. */
+export const SINGLE_VIEWS = ["card", "cover", "compact", "minimal"] as const;
+export const GROUP_VIEWS = ["carousel", "grid"] as const;
+export type CardView = (typeof SINGLE_VIEWS)[number] | (typeof GROUP_VIEWS)[number];
 export type CardTheme = "default" | "light" | "dark";
 export type CacheLocation = "vault-absolute" | "note-relative";
 
@@ -15,7 +18,7 @@ export function isThumbnailPosition(v: string): v is ThumbnailPosition {
 }
 
 export function isCardView(v: string): v is CardView {
-  return v === "card" || v === "compact" || v === "minimal" || v === "carousel";
+  return ([...SINGLE_VIEWS, ...GROUP_VIEWS] as string[]).includes(v);
 }
 
 export function isCardTheme(v: string): v is CardTheme {
@@ -161,6 +164,7 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
               type: "dropdown",
               options: {
                 card: t("settings.view.card"),
+                cover: t("settings.view.cover"),
                 compact: t("settings.view.compact"),
                 minimal: t("settings.view.minimal"),
               },

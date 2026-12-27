@@ -35,7 +35,7 @@ describe("cached card image", () => {
     expect(thumbnail(root)?.getAttribute("src")).toBe(REMOTE);
   });
 
-  it("ends on the placeholder when local and remote both fail", async () => {
+  it("shows only the text when local and remote both fail", async () => {
     const app = new FakeApp();
     app.addManifest("cache", ["i.png"]);
     const root = await show(app, "cache/i.png");
@@ -43,7 +43,7 @@ describe("cached card image", () => {
     expect(thumbnail(root)?.getAttribute("src")).toBe(REMOTE);
     thumbnail(root)!.dispatchEvent(new Event("error"));
     expect(thumbnail(root)).toBeNull();
-    expect(root.querySelector(".cards4links-img-placeholder")).not.toBeNull();
+    expect(root.querySelector(".cards4links-container")?.getAttribute("data-image")).toBe("none");
   });
 
   it("refreshes expired files in the card's folder, not the active note's", async () => {
@@ -119,11 +119,15 @@ describe("cache cleanup", () => {
   });
 });
 
-it("forces the theme on the actions bar too", () => {
-  const root = document.createElement("div");
-  new CardProcessor(new FakeApp().asApp(), "right", "card", "dark").run(
-    "url: https://aaa.com\ntitle: A",
-    root
-  );
-  expect(root.querySelector(".cards4links-actions-bar")?.getAttribute("data-theme")).toBe("dark");
+it("forces the theme on buttons and carousel controls too", () => {
+  const draw = (source: string) => {
+    const root = document.createElement("div");
+    new CardProcessor(new FakeApp().asApp(), { theme: "dark" }).run(source, root);
+    return root;
+  };
+  const one = "url: https://aaa.com\ntitle: A";
+  expect(draw(one).querySelector("[data-theme=dark] .cards4links-actions")).not.toBeNull();
+  expect(
+    draw(`${one}\n---\n${one}`).querySelector("[data-theme=dark] .cards4links-carousel-next")
+  ).not.toBeNull();
 });

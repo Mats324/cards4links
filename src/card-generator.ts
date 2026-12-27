@@ -14,10 +14,7 @@ import {
   addToManifest,
 } from "./image-cache";
 
-/** Text ready to sit between double quotes in YAML, on one line. */
-function escapeText(text: string): string {
-  return JSON.stringify(text.replace(/\s+/g, " ").trim()).slice(1, -1);
-}
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 export interface FetchedCards {
   /** One cardlink section per link that could be fetched. */
@@ -126,21 +123,33 @@ export class CardGenerator {
   async insertBookmarks(bookmarks: Bookmark[], sourceFile: TFile | null): Promise<void> {
     const cards = bookmarks.map((b): LinkMetadata => ({
       url: b.url,
-      title: escapeText(b.title),
-      description: b.description && escapeText(b.description),
+      title: oneLine(b.title),
+      description: b.description && oneLine(b.description),
       host: b.host,
       image: b.image,
       raindrop: b.id,
     }));
+    this.editor.setCursor(this.editor.getCursor("to"));
+    await this.insertCards(
+      cards,
+      cards.length > 1 ? "carousel" : this.defaultView,
+      sourceFile
+    );
+  }
+
+  /** Writes ready-made cards in place of the selection, or at the cursor. */
+  async insertCards(
+    cards: LinkMetadata[],
+    view: CardView,
+    sourceFile: TFile | null
+  ): Promise<void> {
     if (this.cacheImages && this.app) {
       for (const card of cards) {
         if (card.image) await this.cacheImage(card, sourceFile);
       }
     }
 
-    const view = cards.length > 1 ? "carousel" : this.defaultView;
     const sections = cards.map((card) => this.generateSection(card, view));
-    this.editor.setCursor(this.editor.getCursor("to"));
     this.editor.replaceSelection(
       "\n```cardlink\n" + joinSections(sections) + "\n```\n"
     );
@@ -169,8 +178,8 @@ export class CardGenerator {
   }
 
   private generateSection(md: LinkMetadata, view: CardView): string {
-    const lines = [`url: ${md.url}`, `title: "${md.title}"`];
-    if (md.description) lines.push(`description: "${md.description}"`);
+    const lines = [`url: ${md.url}`, `title: ${JSON.stringify(md.title)}`];
+    if (md.description) lines.push(`description: ${JSON.stringify(md.description)}`);
     if (md.host) lines.push(`host: ${md.host}`);
     if (md.favicon) lines.push(`favicon: ${md.favicon}`);
     if (md.image) lines.push(`image: ${md.image}`);
@@ -180,7 +189,7 @@ export class CardGenerator {
     return lines.join("\n");
   }
 
-  private async fetchMetadata(
+  async fetchMetadata(
     url: string
   ): Promise<LinkMetadata | undefined> {
     try {

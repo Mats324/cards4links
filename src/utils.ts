@@ -20,9 +20,9 @@ export function isImage(text: string): boolean {
   return imageRegex.test(text);
 }
 
-/** Adds the scheme that `www.` URLs lack. */
+/** Adds https:// to addresses without a scheme, such as `www.` ones. */
 export function normalizeUrl(url: string): string {
-  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+  return /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `https://${url}`;
 }
 
 export interface LinkMatch {

@@ -8,6 +8,9 @@ Visit my repo: https://github.com/Mats324/cards4links
 
 ## How to Use
 
+### Create a card
+Use the command palette → **"Create card"**. Paste a link, let the plugin read the page, change what you like and check the preview. With the cursor on a link, the card takes its place.
+
 ### Method 1: Paste & Enhance command
 Use the command palette → **"Paste URL and enhance to card link"**.
 ![Use Case](assets/Use%20Case%201.gif)
@@ -28,7 +31,8 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
     - **Context Menu** — Right-click any URL to enhance it
 - **Enhance on Hover** — Hover a URL in the editor to reveal a polished "Convert to card" action (custom popover, icon + label, configurable tooltip lifetime)
 - **Rich Metadata** — Auto-fetches Open Graph data (title, description, image)
-- **Multiple Views** — Choose between Card, Compact, and Minimal layouts
+- **Multiple Views** — Card, Cover, Compact and Minimal for one link, Carousel and Grid for groups
+- **One Window to Create and Edit** — Link, title, description, image and view, with a live preview
 - **Watched/Read Tracking** — Mark video cards as "Watched" and articles as "Read"
 - **Carousel** — Combine multiple URLs into a scrollable card carousel (separate with `---` or select 2+ URLs)
 - **Responsive** — Looks great on desktop and mobile
@@ -40,17 +44,18 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
 - **Card Counter** — Track how many cards you've created (visible in Settings, with a reset option), plus a global lifetime total that is never reset
 
 ### Specific Features
-- **Image Placeholder** — Click a broken or missing thumbnail to set a custom image URL
-- **Description Placeholder** — Click to add or edit the card description
+- **Edit Button** — Change title, description, image or link of any card
+- **More Menu (⋯)** — Change view, copy the link, add links, remove a card from a group
 - **Custom Thumbnails** — Display on the right, left, or hide entirely
 - **Quick Settings** — `Ctrl+Shift+,` to open plugin settings directly
 
-### Carousel
+### Carousel and grid
 Select 2+ URLs and run **"Create carousel from selected URLs"** (`Ctrl+Shift+C`) to generate a scrollable card carousel.
 
-Edit it from the buttons above each card:
-- **+** adds one or more links at the end. On a single card, it turns the card into a carousel.
-- **Trash** removes the card. When only one is left, it goes back to being a single card.
+Edit it from the **⋯** menu of any card:
+- **Carousel / Grid** switches the whole group.
+- **Add links** adds one or more links at the end. On a single card, it turns the card into a carousel.
+- **Remove this card** removes it. When only one is left, it goes back to being a single card.
 
 Links that can't be fetched are never lost: they stay in the note, or in the window for another try.
 
@@ -60,7 +65,7 @@ Links that can't be fetched are never lost: they stay in the note, or in the win
 ### Raindrop.io
 Optional and off by default. Turn it on in **Settings → Raindrop**.
 
-- **Save a card** with the bookmark button above it, or all of them with the command **"Save all cards in this note to Raindrop"**. Links already in your account are not duplicated.
+- **Save a card** from its **⋯** menu, or all of them with the command **"Save all cards in this note to Raindrop"**. Links already in your account are not duplicated.
 - **Insert bookmarks** with the command **"Insert cards from Raindrop"**: search, pick one for a card or more for a carousel.
 
 There is no automatic sync: later changes on either side are not copied to the other.
@@ -74,11 +79,30 @@ There is no automatic sync: later changes on either side are not copied to the o
 ![Type of view | 200](assets/Types%20of%20view.png)
 
 
-| View | Description |
-|------|-------------|
-| Card | Full card with thumbnail, title, description, host |
-| Compact | Smaller card, shorter description, smaller thumbnail |
-| Minimal | No thumbnail, single-line description |
+| View | `view:` | Description |
+|------|---------|-------------|
+| Card | `card` | Title, description and site, with the image on one side |
+| Cover | `cover` | Large image on top |
+| Compact | `compact` | Smaller card with a small image |
+| Minimal | `minimal` | A single row, no image |
+| Carousel | `carousel` | Group of cards to scroll through |
+| Grid | `grid` | Group of cards side by side |
+
+A group takes the view of its first card.
+
+### Writing a card by hand
+
+````markdown
+```cardlink
+url: https://example.com
+title: "My title"
+description: "Optional"
+image: https://example.com/image.png
+view: cover
+```
+````
+
+Only `url` and `title` are required. Separate more cards with a `---` line to make a group.
 
 ## Installation
 
@@ -111,7 +135,7 @@ Settings are organized into five sections.
 
 | Setting | Description |
 |---------|-------------|
-| Default Card View | Default view: Card / Compact / Minimal |
+| Default Card View | Default view: Card / Cover / Compact / Minimal |
 | Card Theme | Default / Light / Dark |
 | Thumbnail Position | Right / Left / No thumbnail |
 | Enable Watched/Read | Track watched/read status on cards (enabled by default) |
@@ -130,7 +154,7 @@ Settings are organized into five sections.
 
 | Setting | Description |
 |---------|-------------|
-| Enable Raindrop | Show the save button and the Raindrop commands (off by default) |
+| Enable Raindrop | Show the menu entry and the Raindrop commands (off by default) |
 | Raindrop Token | The secret that holds your token |
 | Collection for Saved Cards | Where cards are saved (Unsorted by default) |
 | Tags for Saved Cards | Optional, separated by commas |

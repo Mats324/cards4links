@@ -1,6 +1,9 @@
-import { App, MarkdownSectionInformation, MarkdownView, Modal, Notice, Setting, TFile, normalizePath, parseYaml } from "obsidian";
+import { App, MarkdownSectionInformation, MarkdownView, Menu, Notice, TFile, normalizePath, parseYaml, setIcon } from "obsidian";
 import { LinkMetadata, ContentType } from "./metadata-parser";
+import { GROUP_VIEWS, SINGLE_VIEWS } from "./settings";
 import type { ThumbnailPosition, CardView, CardTheme } from "./settings";
+import { CardDraft, CardEditModal } from "./card-edit-modal";
+import { CardLook, drawCard, hostOf } from "./card-view";
 import { EditorExtensions } from "./editor-extensions";
 import { AddLinksModal } from "./add-links-modal";
 import type { FetchedCards } from "./card-generator";
@@ -9,7 +12,9 @@ import type { LinkMatch } from "./utils";
 import {
   appendSections,
   findRenderedBlock,
+  CardField,
   formatCardBlock,
+  groupView,
   isSameSource,
   joinSections,
   removeSection,
@@ -26,21 +31,6 @@ import {
   addToManifest,
 } from "./image-cache";
 
-function createSvgIcon(viewBox: string, size: number, ...elements: Array<[string, Record<string, string>]>): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", viewBox);
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  for (const [tag, attrs] of elements) {
-    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [key, val] of Object.entries(attrs)) {
-      el.setAttribute(key, val);
-    }
-    svg.appendChild(el);
-  }
-  return svg;
-}
-
 function detectContentType(host: string | undefined): ContentType {
   if (!host) return "article";
   const videoHosts = [
@@ -54,6 +44,23 @@ const REDRAW_WINDOW_MS = 2000;
 
 /** Carousel position at the latest edit, for the block drawn in its place. */
 let lastEdit: { source: string; slide: number; time: number } | null = null;
+
+/** Distance between the starts of two slides. */
+function slideStep(viewport: HTMLElement): number {
+  const [first, second] = Array.from(
+    viewport.querySelectorAll<HTMLElement>(".cards4links-carousel-slide")
+  );
+  return second ? second.offsetLeft - first.offsetLeft : 0;
+}
+
+const VIEW_ICONS: Record<CardView, string> = {
+  card: "layout-list",
+  cover: "image",
+  compact: "rows-3",
+  minimal: "minus",
+  carousel: "gallery-horizontal-end",
+  grid: "layout-grid",
+};
 
 class YamlParseError extends Error {
   constructor(msg: string) {
@@ -71,9 +78,32 @@ class NoRequiredParamsError extends Error {
 
 export interface CardServices {
   fetch(links: LinkMatch[]): Promise<FetchedCards>;
+  fetchMetadata(url: string): Promise<LinkMetadata | undefined>;
   onCreated(count: number): void;
   /** Present when Raindrop is enabled. Returns null after reporting a failure. */
   saveToRaindrop?(card: RaindropCard): Promise<number | null>;
+}
+
+export interface CardOptions {
+  thumbnailPosition: ThumbnailPosition;
+  defaultView: CardView;
+  theme: CardTheme;
+  cacheImages: boolean;
+  cacheTTL: number;
+  enableWatched: boolean;
+}
+
+const DEFAULT_OPTIONS: CardOptions = {
+  thumbnailPosition: "right",
+  defaultView: "card",
+  theme: "default",
+  cacheImages: false,
+  cacheTTL: 30,
+  enableWatched: true,
+};
+
+function isSingleView(view: unknown): view is (typeof SINGLE_VIEWS)[number] {
+  return (SINGLE_VIEWS as readonly unknown[]).includes(view);
 }
 
 export class CardProcessor {
@@ -81,17 +111,15 @@ export class CardProcessor {
   private sections: string[] = [];
   private viewport: HTMLElement | null = null;
   private getSection: () => MarkdownSectionInformation | null = () => null;
+  private options: CardOptions;
 
   constructor(
     private app: App,
-    private thumbnailPosition: ThumbnailPosition = "right",
-    private defaultView: CardView = "card",
-    private theme: CardTheme = "default",
-    private cacheImages = false,
-    private cacheTTL = 30,
-    private enableWatched = true,
+    options: Partial<CardOptions> = {},
     private services?: CardServices
-  ) {}
+  ) {
+    this.options = { ...DEFAULT_OPTIONS, ...options };
+  }
 
   run(
     source: string,
@@ -103,95 +131,87 @@ export class CardProcessor {
     this.sections = splitSections(source);
 
     if (this.sections.length <= 1) {
-      try {
-        const data = this.parseYaml(source);
-        this.renderCard(el, data, source, 0, false);
-      } catch (error) {
-        el.appendChild(this.renderError(error as Error));
-      }
+      this.renderSection(el, 0, null);
+    } else if (groupView(this.sections) === "grid") {
+      const grid = el.createDiv({ cls: "cards4links-grid" });
+      this.sections.forEach((_, i) => this.renderSection(grid, i, "grid"));
     } else {
-      const carousel = el.createDiv({
-        cls: "cards4links-carousel",
-        attr: {
-          role: "region",
-          "aria-label": t("aria.carousel"),
-          "aria-roledescription": t("aria.carouselRoledescription"),
-        },
-      });
-
-      const viewport = carousel.createDiv({
-        cls: "cards4links-carousel-viewport",
-        attr: { "aria-live": "off" },
-      });
-
-      this.viewport = viewport;
-
-      const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
-
-      for (let i = 0; i < this.sections.length; i++) {
-        const slide = track.createDiv({
-          cls: "cards4links-carousel-slide",
-          attr: {
-            role: "group",
-            "aria-roledescription": t("aria.slideRoledescription"),
-            "aria-label": t("aria.slideOf", {
-              current: i + 1,
-              total: this.sections.length,
-            }),
-          },
-        });
-        try {
-          const data = this.parseYaml(this.sections[i]);
-          this.renderCard(slide, data, this.sections[i], i, true);
-        } catch (error) {
-          slide.appendChild(this.renderError(error as Error));
-        }
-      }
-
-      const dotsContainer = carousel.createDiv({
-        cls: "cards4links-carousel-dots",
-        attr: { role: "tablist", "aria-label": t("aria.slideNavigation") },
-      });
-
-      for (let i = 0; i < this.sections.length; i++) {
-        const dot = dotsContainer.createEl("button", {
-          cls: "cards4links-carousel-dot",
-          attr: {
-            role: "tab",
-            "aria-selected": i === 0 ? "true" : "false",
-            "aria-label": t("aria.goToSlide", { index: i + 1 }),
-            "data-index": String(i),
-          },
-        });
-        if (i === 0) dot.classList.add("cards4links-carousel-dot-active");
-      }
-
-      const prevBtn = carousel.createEl("button", {
-        cls: "cards4links-carousel-prev",
-        attr: {
-          "aria-label": t("aria.previousSlide"),
-          disabled: "",
-        },
-      });
-      prevBtn.appendChild(
-        createSvgIcon("0 0 24 24", 18,
-          ["path", { d: "M15 18l-6-6 6-6", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }]
-        )
-      );
-
-      const nextBtn = carousel.createEl("button", {
-        cls: "cards4links-carousel-next",
-        attr: { "aria-label": t("aria.nextSlide") },
-      });
-      nextBtn.appendChild(
-        createSvgIcon("0 0 24 24", 18,
-          ["path", { d: "M9 6l6 6-6 6", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }]
-        )
-      );
-
-      this.setupCarouselNav(viewport, dotsContainer, prevBtn, nextBtn);
-      this.restoreSlide(viewport, track);
+      this.renderCarousel(el);
     }
+  }
+
+  private renderSection(
+    parent: HTMLElement,
+    index: number,
+    group: "carousel" | "grid" | null
+  ): void {
+    try {
+      this.renderCard(parent, this.parseYaml(this.sections[index]), index, group);
+    } catch (error) {
+      parent.appendChild(this.renderError(error as Error));
+    }
+  }
+
+  private renderCarousel(el: HTMLElement): void {
+    const total = this.sections.length;
+    const carousel = el.createDiv({
+      cls: "cards4links-carousel",
+      attr: {
+        role: "region",
+        "aria-label": t("aria.carousel"),
+        "aria-roledescription": t("aria.carouselRoledescription"),
+        "data-theme": this.options.theme,
+      },
+    });
+    const viewport = carousel.createDiv({
+      cls: "cards4links-carousel-viewport",
+      attr: { "aria-live": "off", tabindex: "0" },
+    });
+    this.viewport = viewport;
+
+    const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
+    for (let i = 0; i < total; i++) {
+      const slide = track.createDiv({
+        cls: "cards4links-carousel-slide",
+        attr: {
+          role: "group",
+          "aria-roledescription": t("aria.slideRoledescription"),
+          "aria-label": t("aria.slideOf", { current: i + 1, total }),
+        },
+      });
+      this.renderSection(slide, i, "carousel");
+    }
+
+    const dots = carousel.createDiv({
+      cls: "cards4links-carousel-dots",
+      attr: { role: "tablist", "aria-label": t("aria.slideNavigation") },
+    });
+    for (let i = 0; i < total; i++) {
+      const dot = dots.createEl("button", {
+        cls: "cards4links-carousel-dot",
+        attr: {
+          role: "tab",
+          "aria-selected": i === 0 ? "true" : "false",
+          "aria-label": t("aria.goToSlide", { index: i + 1 }),
+          "data-index": String(i),
+        },
+      });
+      dot.classList.toggle("cards4links-carousel-dot-active", i === 0);
+    }
+
+    const prevBtn = carousel.createEl("button", {
+      cls: "cards4links-carousel-prev",
+      attr: { "aria-label": t("aria.previousSlide"), disabled: "" },
+    });
+    setIcon(prevBtn, "chevron-left");
+    const nextBtn = carousel.createEl("button", {
+      cls: "cards4links-carousel-next",
+      attr: { "aria-label": t("aria.nextSlide") },
+    });
+    setIcon(nextBtn, "chevron-right");
+
+    this.setupCarouselNav(viewport, dots, prevBtn, nextBtn);
+    this.restoreSlide(viewport, track);
   }
 
   private restoreSlide(viewport: HTMLElement, track: HTMLElement): void {
@@ -250,263 +270,194 @@ export class CardProcessor {
   }
 
   private renderCard(
-    parentEl: HTMLElement,
+    parent: HTMLElement,
     data: LinkMetadata,
-    sectionSource: string,
-    cardIndex: number,
-    isGroup: boolean
+    index: number,
+    group: "carousel" | "grid" | null
   ): void {
-    const view = isGroup ? "carousel" : (data.view || "card");
-    const needsUpgrade = !/^view:/m.test(sectionSource);
+    const { cacheImages, enableWatched, theme, thumbnailPosition } = this.options;
+    const localImage =
+      data.imageLocal && cacheImages
+        ? resolveResourceUrl(this.app, data.imageLocal)
+        : null;
+    const look: CardLook = {
+      view: group ?? (isSingleView(data.view) ? data.view : "card"),
+      thumbnail: thumbnailPosition,
+      theme,
+    };
+    const { container, footer } = drawCard(parent, data, look, localImage);
+    if (localImage) void this.checkTtl(data);
 
-    // Actions bar
-    const actionsBar = createDiv({
-      cls: "cards4links-actions-bar",
-      attr: { "data-theme": this.theme },
-    });
-    if (!isGroup) {
-      actionsBar.classList.add("cards4links-actions-bar-float");
-    }
-
+    const actions = footer.createDiv({ cls: "cards4links-actions" });
     // Keep the focus, and on phones the keyboard, as they are
-    actionsBar.addEventListener("mousedown", (e) => e.preventDefault());
+    actions.addEventListener("mousedown", (e) => e.preventDefault());
 
-    if (needsUpgrade) {
-      const upgradeBtn = actionsBar.createEl("button", {
-        cls: "cards4links-upgrade-btn clickable-icon",
-        attr: { "aria-label": t("aria.addViewField") },
-      });
-      upgradeBtn.appendChild(
-        createSvgIcon("0 0 24 24", 14,
-          ["path", { d: "M5 10l7-7 7 7", fill: "none", stroke: "currentColor", "stroke-width": "2" }],
-          ["path", { d: "M12 3v18", fill: "none", stroke: "currentColor", "stroke-width": "2" }]
-        )
+    if (enableWatched) this.addWatchToggle(actions, container, data, index);
+    if (this.services) {
+      this.addAction(actions, "cards4links-edit", "pencil", t("aria.editCard"), () =>
+        this.openEditor(data, index, look, group !== null)
       );
-      upgradeBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const newView = isGroup ? "carousel" : this.defaultView;
-        if (!this.updateCardBlock(cardIndex, "view", newView)) return;
-        container.dataset.view = newView;
-        upgradeBtn.remove();
-      });
     }
-
-    if (!isGroup) {
-      const viewCycle: CardView[] = ["card", "compact", "minimal"];
-
-      const viewBtn = actionsBar.createEl("button", {
-        cls: "cards4links-view-btn clickable-icon",
-        attr: {
-          "aria-label": t("aria.view", {
-            view: this.localizeView(view),
-          }),
-        },
-      });
-      viewBtn.appendChild(
-        createSvgIcon("0 0 24 24", 14,
-          ["rect", { x: "3", y: "3", width: "8", height: "8", rx: "1", fill: "none", stroke: "currentColor", "stroke-width": "2" }],
-          ["rect", { x: "13", y: "3", width: "8", height: "8", rx: "1", fill: "none", stroke: "currentColor", "stroke-width": "2" }],
-          ["rect", { x: "3", y: "13", width: "8", height: "8", rx: "1", fill: "none", stroke: "currentColor", "stroke-width": "2" }],
-          ["rect", { x: "13", y: "13", width: "8", height: "8", rx: "1", fill: "none", stroke: "currentColor", "stroke-width": "2" }]
-        )
-      );
-      viewBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const currentView = (container.dataset.view as CardView) || "card";
-        const next = viewCycle[(viewCycle.indexOf(currentView) + 1) % viewCycle.length];
-        if (!this.updateCardBlock(cardIndex, "view", next)) return;
-        container.dataset.view = next;
-      });
-    }
-
-    if (this.enableWatched) {
-      const label = data.contentType === "video" ? t("label.watched") : t("label.read");
-      const watchToggleBtn = actionsBar.createEl("button", {
-        cls: "cards4links-watch-toggle clickable-icon",
-        attr: {
-          "aria-label": data.watched
-            ? t("aria.markUnread")
-            : t("aria.markAs", { label }),
-        },
-      });
-      const checkedSvg = createSvgIcon("0 0 24 24", 14,
-        ["circle", { cx: "12", cy: "12", r: "10", fill: "none", stroke: "currentColor", "stroke-width": "2" }],
-        ["path", { d: "M8 12l3 3 5-5", fill: "none", stroke: "currentColor", "stroke-width": "2" }]
-      );
-      const uncheckedSvg = createSvgIcon("0 0 24 24", 14,
-        ["circle", { cx: "12", cy: "12", r: "10", fill: "none", stroke: "currentColor", "stroke-width": "2" }]
-      );
-      watchToggleBtn.appendChild(data.watched ? checkedSvg.cloneNode(true) : uncheckedSvg.cloneNode(true));
-      watchToggleBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const currentlyWatched = container.dataset.watched === "true";
-        const newWatched = !currentlyWatched;
-        if (!this.updateCardBlock(cardIndex, "watched", newWatched)) return;
-        container.dataset.watched = newWatched ? "true" : "false";
-        watchToggleBtn.empty();
-        watchToggleBtn.appendChild(newWatched ? checkedSvg.cloneNode(true) : uncheckedSvg.cloneNode(true));
-        watchToggleBtn.setAttr(
-          "aria-label",
-          newWatched ? t("aria.markUnread") : t("aria.markAs", { label })
-        );
-      });
-    }
-
-    this.addRaindropButton(actionsBar, data, cardIndex);
-    this.addCarouselButtons(actionsBar, cardIndex, isGroup);
-
-    // Container
-    const container = createDiv({
-      cls: "cards4links-container",
-      attr: {
-        "data-thumbnail": this.thumbnailPosition,
-        "data-view": view,
-        "data-watched": data.watched ? "true" : "false",
-        "data-theme": this.theme,
-      },
-    });
-
-    const card = container.createEl("a", {
-      cls: "cards4links-card",
-      attr: { href: data.url },
-    });
-
-    const main = card.createDiv({ cls: "cards4links-main" });
-
-    const titleRow = main.createDiv({ cls: "cards4links-title-row" });
-    titleRow.createSpan({
-      cls: "cards4links-title-text",
-      text: data.title,
-    });
-
-    // --- Description ---
-    if (data.description) {
-      main.createDiv({
-        cls: "cards4links-description",
-        text: data.description,
-      });
-    } else {
-      this.createDescriptionPlaceholder(main, cardIndex);
-    }
-
-    const hostRow = main.createDiv({ cls: "cards4links-host" });
-    if (data.favicon) {
-      hostRow.createEl("img", {
-        cls: "cards4links-favicon",
-        attr: { src: data.favicon },
-      });
-    }
-    if (data.host) {
-      hostRow.createSpan({ text: data.host });
-    }
-
-    if (data.image) {
-      this.renderImage(card, data, cardIndex);
-    } else {
-      this.createImagePlaceholder(card, cardIndex);
-    }
-
-    const copyBtn = container.createEl("button", {
-      cls: "cards4links-copy-url clickable-icon",
-      attr: { "aria-label": t("aria.copyUrl", { url: data.url }) },
-    });
-    copyBtn.appendChild(
-      createSvgIcon("0 0 24 24", 16,
-        ["path", { fill: "currentColor", d: "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" }]
-      )
+    const more = this.addAction(actions, "cards4links-more", "more-horizontal", t("aria.moreActions"), () =>
+      this.openMenu(more, data, index, look)
     );
-    copyBtn.addEventListener("click", (e) => {
+    more.setAttribute("aria-haspopup", "menu");
+  }
+
+  private addAction(
+    parent: HTMLElement,
+    cls: string,
+    icon: string,
+    label: string,
+    onClick: () => void
+  ): HTMLElement {
+    const button = parent.createEl("button", {
+      cls: `${cls} clickable-icon`,
+      attr: { "aria-label": label },
+    });
+    setIcon(button, icon);
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
       e.stopPropagation();
+      onClick();
+    });
+    return button;
+  }
+
+  private addWatchToggle(
+    actions: HTMLElement,
+    container: HTMLElement,
+    data: LinkMetadata,
+    index: number
+  ): void {
+    const label = data.contentType === "video" ? t("label.watched") : t("label.read");
+    const button = this.addAction(actions, "cards4links-watch-toggle", "circle", "", () => {
+      const watched = container.dataset.watched !== "true";
+      if (!this.updateCardBlock(index, "watched", watched)) return;
+      container.dataset.watched = String(watched);
+      show(watched);
+    });
+    const show = (watched: boolean): void => {
+      setIcon(button, watched ? "circle-check" : "circle");
+      button.setAttribute(
+        "aria-label",
+        watched ? t("aria.markUnread") : t("aria.markAs", { label })
+      );
+    };
+    show(data.watched === true);
+  }
+
+  private openMenu(
+    button: HTMLElement,
+    data: LinkMetadata,
+    index: number,
+    look: CardLook
+  ): void {
+    const { services } = this;
+    const isGroup = this.sections.length > 1;
+    const menu = new Menu();
+    const add = (title: string, icon: string, onClick: () => void): void => {
+      menu.addItem((item) => item.setTitle(title).setIcon(icon).onClick(onClick));
+    };
+
+    for (const view of isGroup ? GROUP_VIEWS : SINGLE_VIEWS) {
+      menu.addItem((item) =>
+        item
+          .setTitle(t(`settings.view.${view}`))
+          .setIcon(VIEW_ICONS[view])
+          .setChecked(view === look.view)
+          .onClick(() => {
+            this.writeSections(this.sections.map((s) => setField(s, "view", view)));
+          })
+      );
+    }
+    menu.addSeparator();
+
+    add(t("menu.copyUrl"), "copy", () => {
       void navigator.clipboard.writeText(data.url);
       new Notice(t("notice.urlCopied"));
     });
-
-    // Append to DOM
-    if (isGroup) {
-      const wrapper = createDiv({ cls: "cards4links-card-wrapper" });
-      wrapper.appendChild(actionsBar);
-      wrapper.appendChild(container);
-      parentEl.appendChild(wrapper);
-    } else {
-      parentEl.appendChild(actionsBar);
-      parentEl.appendChild(container);
-    }
-  }
-
-  private addRaindropButton(
-    actionsBar: HTMLElement,
-    data: LinkMetadata,
-    cardIndex: number
-  ): void {
-    const { services } = this;
-    if (!services?.saveToRaindrop) return;
-
-    const saved = Boolean(data.raindrop);
-    const button = actionsBar.createEl("button", {
-      cls: "cards4links-raindrop-save clickable-icon",
-      attr: { "aria-label": t(saved ? "aria.savedToRaindrop" : "aria.saveToRaindrop") },
-    });
-    if (saved) button.classList.add("cards4links-raindrop-saved");
-    button.appendChild(
-      createSvgIcon("0 0 24 24", 14,
-        ["path", { d: "M6 3h12v18l-6-5-6 5z", fill: saved ? "currentColor" : "none", stroke: "currentColor", "stroke-width": "2", "stroke-linejoin": "round" }]
-      )
-    );
-    button.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (saved) {
-        new Notice(t("raindrop.alreadySaved"));
-        return;
-      }
-      button.toggleAttribute("disabled", true);
-      void services.saveToRaindrop?.(data).then((id) => {
-        button.toggleAttribute("disabled", false);
-        if (id === null) return;
-        if (this.updateCardBlock(cardIndex, "raindrop", id)) {
-          new Notice(t("raindrop.saved", { count: 1 }));
-        }
-      });
-    });
-  }
-
-  private addCarouselButtons(
-    actionsBar: HTMLElement,
-    cardIndex: number,
-    isGroup: boolean
-  ): void {
-    const { services } = this;
-    if (services) {
-      const addBtn = actionsBar.createEl("button", {
-        cls: "cards4links-add-links clickable-icon",
-        attr: { "aria-label": t(isGroup ? "aria.addLinks" : "aria.turnIntoCarousel") },
-      });
-      addBtn.appendChild(
-        createSvgIcon("0 0 24 24", 14,
-          ["path", { d: "M12 5v14M5 12h14", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round" }]
-        )
+    if (services?.saveToRaindrop) {
+      const saved = Boolean(data.raindrop);
+      add(
+        t(saved ? "aria.savedToRaindrop" : "aria.saveToRaindrop"),
+        saved ? "bookmark-check" : "bookmark-plus",
+        () => void this.saveToRaindrop(services, data, index)
       );
-      addBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
+    }
+    if (services) {
+      add(t(isGroup ? "menu.addLinks" : "aria.turnIntoCarousel"), "plus", () => {
         new AddLinksModal(this.app, (links) => this.addLinks(services, links)).open();
       });
     }
-
     if (isGroup) {
-      const removeBtn = actionsBar.createEl("button", {
-        cls: "cards4links-remove-card clickable-icon",
-        attr: { "aria-label": t("aria.removeCard") },
-      });
-      removeBtn.appendChild(
-        createSvgIcon("0 0 24 24", 14,
-          ["path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }]
-        )
-      );
-      removeBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const singleView = this.defaultView === "carousel" ? "card" : this.defaultView;
-        this.writeSections(removeSection(this.sections, cardIndex, singleView));
+      add(t("menu.removeCard"), "trash-2", () => {
+        const { defaultView } = this.options;
+        const single = isSingleView(defaultView) ? defaultView : "card";
+        this.writeSections(removeSection(this.sections, index, single));
       });
     }
+
+    const rect = button.getBoundingClientRect();
+    menu.showAtPosition(
+      { x: rect.right, y: rect.bottom, left: true },
+      button.ownerDocument
+    );
+  }
+
+  private async saveToRaindrop(
+    services: CardServices,
+    data: LinkMetadata,
+    index: number
+  ): Promise<void> {
+    if (data.raindrop) {
+      new Notice(t("raindrop.alreadySaved"));
+      return;
+    }
+    const id = await services.saveToRaindrop?.(data);
+    if (id && this.updateCardBlock(index, "raindrop", id)) {
+      new Notice(t("raindrop.saved", { count: 1 }));
+    }
+  }
+
+  private openEditor(
+    data: LinkMetadata,
+    index: number,
+    look: CardLook,
+    isGroup: boolean
+  ): void {
+    const { services } = this;
+    if (!services) return;
+    const card: CardDraft = {
+      url: String(data.url),
+      title: String(data.title),
+      description: String(data.description ?? ""),
+      image: String(data.image ?? ""),
+      favicon: data.favicon,
+    };
+    new CardEditModal(this.app, {
+      isNew: false,
+      card,
+      look,
+      canChooseView: !isGroup,
+      fetch: (url) => services.fetchMetadata(url),
+      save: async (draft, view) => {
+        let section = this.sections[index];
+        // Only what changed: the rest stays as the user wrote it
+        for (const field of ["url", "title", "description", "image", "favicon"] as const) {
+          if ((draft[field] ?? "") !== (card[field] ?? "")) {
+            section = setField(section, field, draft[field] ?? "");
+          }
+        }
+        if (draft.url !== card.url) {
+          section = setField(section, "host", hostOf(draft.url));
+          section = setField(section, "raindrop", "");
+        }
+        if (!isGroup && view !== look.view) section = setField(section, "view", view);
+        if (section === this.sections[index]) return true;
+        return this.writeSection(index, section);
+      },
+    }).open();
   }
 
   /** Returns the links still to be added: the ones that failed. */
@@ -525,37 +476,8 @@ export class CardProcessor {
     return failed;
   }
 
-  private renderImage(card: HTMLElement, data: LinkMetadata, cardIndex: number): void {
-    const doRender = (src: string, fallback?: string) => {
-      const img = card.createEl("img", {
-        cls: "cards4links-thumbnail",
-        attr: { src, draggable: "false" },
-      });
-      img.addEventListener("error", () => {
-        img.remove();
-        if (fallback) {
-          doRender(fallback);
-          return;
-        }
-        this.createImagePlaceholder(card, cardIndex, data.image);
-      });
-    };
-
-    const localUrl =
-      data.imageLocal && this.cacheImages
-        ? resolveResourceUrl(this.app, data.imageLocal)
-        : null;
-
-    if (localUrl) {
-      doRender(localUrl, data.image);
-      void this.checkTtl(data);
-    } else if (data.image) {
-      doRender(data.image);
-    }
-  }
-
   private async checkTtl(data: LinkMetadata): Promise<void> {
-    if (!data.imageLocal || this.cacheTTL <= 0 || !data.image) return;
+    if (!data.imageLocal || this.options.cacheTTL <= 0 || !data.image) return;
     // The manifest sits next to the image, whichever note is active
     const imagePath = normalizePath(data.imageLocal);
     const slash = imagePath.lastIndexOf("/");
@@ -564,7 +486,7 @@ export class CardProcessor {
     const manifest = await getManifest(this.app, folder);
     const entry = manifest.files.find((f) => f.filename === filename);
     if (!entry) return;
-    if (!isExpired(entry, this.cacheTTL)) return;
+    if (!isExpired(entry, this.options.cacheTTL)) return;
 
     try {
       const buffer = await downloadImage(data.image);
@@ -587,78 +509,16 @@ export class CardProcessor {
     }
   }
 
-  private createImagePlaceholder(
-    cardEl: HTMLElement,
-    cardIndex: number,
-    currentImageUrl?: string
-  ): void {
-    const placeholder = cardEl.createDiv({ cls: "cards4links-img-placeholder" });
-
-    const svgContainer = placeholder.createDiv({ cls: "cards4links-img-placeholder-icon" });
-    svgContainer.appendChild(
-      createSvgIcon("0 0 24 24", 22,
-        ["rect", { x: "2", y: "2", width: "20", height: "20", rx: "2", fill: "none", stroke: "currentColor", "stroke-width": "2" }],
-        ["path", { d: "M21 15l-5-5L5 21", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }],
-        ["path", { d: "M17 6h6M20 3v6", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }]
-      )
-    );
-
-    placeholder.createSpan({
-      cls: "cards4links-img-placeholder-text",
-      text: t("placeholder.setImage"),
-    });
-
-    placeholder.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const modal = new ImagePickerModal(
-        this.app,
-        currentImageUrl,
-        (newUrl: string) => {
-          this.updateCardBlock(cardIndex, "image", newUrl);
-        }
-      );
-      modal.open();
-    });
-  }
-
-  private createDescriptionPlaceholder(
-    main: HTMLElement,
-    cardIndex: number
-  ): void {
-    const placeholder = main.createDiv({ cls: "cards4links-description-placeholder" });
-
-    placeholder.appendChild(
-      createSvgIcon("0 0 24 24", 12,
-        ["path", { d: "M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }]
-      )
-    );
-
-    placeholder.createSpan({
-      text: t("placeholder.addDescription"),
-    });
-
-    placeholder.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const modal = new DescriptionInputModal(
-        this.app,
-        (value: string) => {
-          this.updateCardBlock(cardIndex, "description", value);
-        }
-      );
-      modal.open();
-    });
-  }
-
   private updateCardBlock(
-    cardIndex: number,
-    field: "watched" | "view" | "image" | "description" | "raindrop",
+    index: number,
+    field: CardField,
     value: boolean | string | number
   ): boolean {
-    const newSections = [...this.sections];
-    newSections[cardIndex] = setField(newSections[cardIndex], field, value);
-    return this.writeSections(newSections);
+    return this.writeSection(index, setField(this.sections[index], field, value));
+  }
+
+  private writeSection(index: number, section: string): boolean {
+    return this.writeSections(this.sections.map((s, i) => (i === index ? section : s)));
   }
 
   private writeSections(newSections: string[]): boolean {
@@ -667,9 +527,7 @@ export class CardProcessor {
     // Writing redraws the block: tell the new carousel which slide to show
     const viewport = this.viewport;
     if (viewport) {
-      const slides = viewport.firstElementChild?.children;
-      const width = slides?.[0]?.getBoundingClientRect().width || 1;
-      const slide = Math.round(viewport.scrollLeft / width);
+      const slide = Math.round(viewport.scrollLeft / (slideStep(viewport) || 1));
       lastEdit = { source: newSource, slide, time: Date.now() };
     }
     if (!this.replaceBlock(this.source, newSource)) return false;
@@ -717,19 +575,6 @@ export class CardProcessor {
     return container;
   }
 
-  private localizeView(view: string): string {
-    switch (view) {
-      case "compact":
-        return t("settings.view.compact");
-      case "minimal":
-        return t("settings.view.minimal");
-      case "carousel":
-        return t("settings.view.carousel");
-      default:
-        return t("settings.view.card");
-    }
-  }
-
   private setupCarouselNav(
     viewport: HTMLElement,
     dotsContainer: HTMLElement,
@@ -739,14 +584,6 @@ export class CardProcessor {
     const slides = Array.from(viewport.querySelectorAll<HTMLElement>(".cards4links-carousel-slide"));
     const dots = Array.from(dotsContainer.querySelectorAll<HTMLElement>(".cards4links-carousel-dot"));
     if (slides.length === 0) return;
-
-    const getSlideWidth = (): number => {
-      const slide = slides[0];
-      if (!slide) return 0;
-      const style = getComputedStyle(viewport.parentElement!);
-      const gap = parseFloat(style.getPropertyValue("gap")) || 16;
-      return slide.offsetWidth + gap;
-    };
 
     const updateNav = (): void => {
       const scrollLeft = viewport.scrollLeft;
@@ -781,11 +618,11 @@ export class CardProcessor {
     });
 
     prevBtn.addEventListener("click", () => {
-      void viewport.scrollBy({ left: -getSlideWidth(), behavior: "smooth" });
+      void viewport.scrollBy({ left: -slideStep(viewport), behavior: "smooth" });
     });
 
     nextBtn.addEventListener("click", () => {
-      void viewport.scrollBy({ left: getSlideWidth(), behavior: "smooth" });
+      void viewport.scrollBy({ left: slideStep(viewport), behavior: "smooth" });
     });
 
     dotsContainer.addEventListener("click", (e) => {
@@ -801,146 +638,13 @@ export class CardProcessor {
     viewport.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        void viewport.scrollBy({ left: -getSlideWidth(), behavior: "smooth" });
+        void viewport.scrollBy({ left: -slideStep(viewport), behavior: "smooth" });
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        void viewport.scrollBy({ left: getSlideWidth(), behavior: "smooth" });
+        void viewport.scrollBy({ left: slideStep(viewport), behavior: "smooth" });
       }
     });
 
     window.requestAnimationFrame(() => updateNav());
-  }
-}
-
-class ImagePickerModal extends Modal {
-  private currentUrl: string;
-  private onSubmit: (url: string) => void;
-
-  constructor(
-    app: App,
-    currentUrl: string | undefined,
-    onSubmit: (url: string) => void
-  ) {
-    super(app);
-    this.currentUrl = currentUrl ?? "";
-    this.onSubmit = onSubmit;
-  }
-
-  onOpen(): void {
-    const { contentEl } = this;
-    contentEl.addClass("cards4links-modal");
-    contentEl.createEl("h2", { text: t("modal.setImageTitle") });
-
-    let imageUrl = this.currentUrl;
-    let textInput: HTMLInputElement;
-
-    new Setting(contentEl)
-      .setName(t("modal.imageUrl"))
-      .setDesc(t("modal.imageUrlDesc"))
-      .addText((text) => {
-        text.setValue(imageUrl);
-        text.onChange((value) => {
-          imageUrl = value;
-        });
-        text.inputEl.focus();
-        text.inputEl.select();
-        textInput = text.inputEl;
-      })
-      .addExtraButton((btn) => {
-        btn.setIcon("clipboard");
-        btn.setTooltip(t("modal.pasteFromClipboard"));
-        btn.onClick(async () => {
-          try {
-            const clipboardText = await navigator.clipboard.readText();
-            if (clipboardText) {
-              imageUrl = clipboardText;
-              textInput.value = clipboardText;
-            }
-          } catch {
-            // ignore
-          }
-        });
-      });
-
-    new Setting(contentEl)
-      .addButton((btn) => {
-        btn.setButtonText(t("ui.save"));
-        btn.setCta();
-        btn.onClick(() => {
-          const url = imageUrl.trim();
-          if (!url) return;
-
-          const img = new Image();
-          img.onload = () => {
-            this.onSubmit(url);
-            this.close();
-          };
-          img.onerror = () => {
-            new Notice(t("notice.imageLoadFailed"));
-          };
-          img.src = url;
-        });
-      })
-      .addButton((btn) => {
-        btn.setButtonText(t("ui.cancel"));
-        btn.onClick(() => {
-          this.close();
-        });
-      });
-  }
-
-  onClose(): void {
-    this.contentEl.empty();
-  }
-}
-
-class DescriptionInputModal extends Modal {
-  private onSubmit: (desc: string) => void;
-
-  constructor(
-    app: App,
-    onSubmit: (desc: string) => void
-  ) {
-    super(app);
-    this.onSubmit = onSubmit;
-  }
-
-  onOpen(): void {
-    const { contentEl } = this;
-    contentEl.addClass("cards4links-modal");
-    contentEl.createEl("h2", { text: t("modal.setDescriptionTitle") });
-
-    let description = "";
-
-    new Setting(contentEl)
-      .setName(t("modal.description"))
-      .addTextArea((text) => {
-        text.setValue(description);
-        text.onChange((value) => {
-          description = value;
-        });
-        text.inputEl.rows = 4;
-        text.inputEl.focus();
-      });
-
-    new Setting(contentEl)
-      .addButton((btn) => {
-        btn.setButtonText(t("ui.save"));
-        btn.setCta();
-        btn.onClick(() => {
-          this.onSubmit(description);
-          this.close();
-        });
-      })
-      .addButton((btn) => {
-        btn.setButtonText(t("ui.cancel"));
-        btn.onClick(() => {
-          this.close();
-        });
-      });
-  }
-
-  onClose(): void {
-    this.contentEl.empty();
   }
 }

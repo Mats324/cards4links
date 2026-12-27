@@ -138,18 +138,41 @@ export function joinSections(sections: string[]): string {
   return sections.join("\n---\n");
 }
 
-/** Sets a field in a card section, quoting text so it stays valid YAML. */
+export type CardField =
+  | "url"
+  | "title"
+  | "description"
+  | "host"
+  | "favicon"
+  | "image"
+  | "watched"
+  | "view"
+  | "raindrop";
+
+const QUOTED_FIELDS: CardField[] = ["title", "description", "favicon", "image"];
+
+/**
+ * Sets a field in a card section, quoting text so it stays valid YAML. An empty
+ * text removes the field. Other fields are left as they are written.
+ */
 export function setField(
   section: string,
-  field: "watched" | "view" | "image" | "description" | "raindrop",
+  field: CardField,
   value: boolean | string | number
 ): string {
-  const quoted = field === "image" || field === "description";
-  const newLine = `${field}: ${quoted ? JSON.stringify(value) : value}`;
+  const quoted = QUOTED_FIELDS.includes(field) ? JSON.stringify(value) : value;
+  const newLines = value === "" ? [] : [`${field}: ${quoted}`];
   const lines = section.trimEnd().split("\n");
-  const idx = lines.findIndex((line) => line.startsWith(`${field}:`));
-  if (idx >= 0) lines[idx] = newLine;
-  else lines.push(newLine);
+
+  const start = lines.findIndex((line) => line.startsWith(`${field}:`));
+  if (start < 0) {
+    lines.push(...newLines);
+  } else {
+    // A value can go on over the following, indented lines
+    let end = start + 1;
+    while (end < lines.length && /^[ \t]+\S/.test(lines[end])) end++;
+    lines.splice(start, end - start, ...newLines);
+  }
 
   // The cached file belongs to the previous image
   return (
@@ -159,9 +182,15 @@ export function setField(
   ).join("\n");
 }
 
+/** View shared by the cards of a group, set by the first one. */
+export function groupView(sections: string[]): "carousel" | "grid" {
+  return /^view:[ \t]*["']?grid["']?[ \t]*$/m.test(sections[0] ?? "") ? "grid" : "carousel";
+}
+
 /** Appends cards at the end; a single card becomes a carousel. */
 export function appendSections(sections: string[], added: string[]): string[] {
-  return [...sections, ...added].map((s) => setField(s, "view", "carousel"));
+  const view = groupView(sections);
+  return [...sections, ...added].map((s) => setField(s, "view", view));
 }
 
 /** Removes a card; the last one left becomes a single card again. */
@@ -177,7 +206,7 @@ export function removeSection(
 /** Adds the missing `view` fields; returns null when nothing is missing. */
 export function addMissingViews(source: string, defaultView: string): string | null {
   const sections = splitSections(source);
-  const view = sections.length > 1 ? "carousel" : defaultView;
+  const view = sections.length > 1 ? groupView(sections) : defaultView;
   const upgraded = sections.map((s) =>
     /^view:/m.test(s) ? s : setField(s, "view", view)
   );

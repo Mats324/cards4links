@@ -20,6 +20,9 @@ class ButtonComponent extends Control<HTMLButtonElement> {
     this.el.disabled = disabled;
     return this;
   }
+  setTooltip(): this {
+    return this;
+  }
   setCta(): this {
     return this;
   }
@@ -28,12 +31,65 @@ class ButtonComponent extends Control<HTMLButtonElement> {
     return this;
   }
 }
-class TextAreaComponent extends Control<HTMLTextAreaElement> {
+class ValueComponent<
+  T extends HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+> extends Control<T> {
   getValue(): string {
     return this.el.value;
   }
   setValue(value: string): this {
     this.el.value = value;
+    return this;
+  }
+  onChange(handler: (value: string) => void): this {
+    this.el.addEventListener("input", () => handler(this.el.value));
+    return this;
+  }
+}
+class TextComponent extends ValueComponent<HTMLInputElement> {}
+class TextAreaComponent extends ValueComponent<HTMLTextAreaElement> {}
+class DropdownComponent extends ValueComponent<HTMLSelectElement> {
+  addOption(value: string, text: string): this {
+    this.el.add(new Option(text, value));
+    return this;
+  }
+}
+
+class MenuItem {
+  title = "";
+  checked = false;
+  click: () => void = () => {};
+  setTitle(title: string): this {
+    this.title = title;
+    return this;
+  }
+  setIcon(): this {
+    return this;
+  }
+  setChecked(checked: boolean): this {
+    this.checked = checked;
+    return this;
+  }
+  onClick(handler: () => void): this {
+    this.click = handler;
+    return this;
+  }
+}
+export class Menu {
+  /** The menu opened last. */
+  static latest: Menu;
+  items: MenuItem[] = [];
+  addItem(setup: (item: MenuItem) => void): this {
+    const item = new MenuItem();
+    setup(item);
+    this.items.push(item);
+    return this;
+  }
+  addSeparator(): this {
+    return this;
+  }
+  showAtPosition(): this {
+    Menu.latest = this;
     return this;
   }
 }
@@ -47,6 +103,14 @@ export class Setting {
   }
   addButton(setup: (button: ButtonComponent) => void): this {
     setup(new ButtonComponent(this.container.appendChild(document.createElement("button"))));
+    return this;
+  }
+  addText(setup: (text: TextComponent) => void): this {
+    setup(new TextComponent(this.container.appendChild(document.createElement("input"))));
+    return this;
+  }
+  addDropdown(setup: (dropdown: DropdownComponent) => void): this {
+    setup(new DropdownComponent(this.container.appendChild(document.createElement("select"))));
     return this;
   }
   addTextArea(setup: (text: TextAreaComponent) => void): this {

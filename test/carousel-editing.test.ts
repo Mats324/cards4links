@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findCardBlocks, splitSections } from "../src/card-block";
 import type { Cards4LinksSettings } from "../src/settings";
-import { FakeApp, FakeEditor, flush, renderCard } from "./mocks/fakes";
+import { FakeApp, FakeEditor, flush, openMenu, renderCard } from "./mocks/fakes";
 import { notices, parseYaml, requestUrl } from "./mocks/obsidian";
 
 const card = (name: string, view: string) =>
@@ -24,8 +24,7 @@ async function setup(sections: string[], prefix = "", settings: Partial<Cards4Li
   const editor = (app.editor = new FakeEditor(`before\n${block}\nafter`));
   const { root, plugin } = await renderCard(app, source, settings);
 
-  const click = (selector: string, index = 0) =>
-    root.querySelectorAll<HTMLElement>(selector)[index].click();
+  const choose = (title: string, index = 0) => openMenu(root, index).choose(title);
   const cards = () => {
     expect(editor.text).toMatch(/^before\n[\s\S]*\nafter$/);
     const [found] = findCardBlocks(editor.text);
@@ -36,12 +35,14 @@ async function setup(sections: string[], prefix = "", settings: Partial<Cards4Li
   };
   const textarea = () => document.querySelector("textarea");
   const add = async (text: string) => {
-    if (!textarea()) click(".cards4links-add-links");
+    if (!textarea()) {
+      choose(sections.length > 1 ? "Add links" : "Add links and turn into a carousel");
+    }
     textarea()!.value = text;
     document.querySelector("button")!.click();
     await flush();
   };
-  return { app, editor, plugin, root, click, cards, add, textarea };
+  return { app, editor, plugin, root, choose, cards, add, textarea };
 }
 
 describe("adding links", () => {
@@ -108,19 +109,44 @@ describe("removing a card", () => {
   const three = ["aaa", "bbb", "ccc"].map((n) => card(n, "carousel"));
 
   it("removes only the chosen card", async () => {
-    const { click, cards } = await setup(three, "> ");
-    click(".cards4links-remove-card", 1);
+    const { choose, cards } = await setup(three, "> ");
+    choose("Remove this card", 1);
     expect(cards()).toEqual(["aaa.com carousel true", "ccc.com carousel true"]);
   });
 
   it("goes back to a single card in the default view", async () => {
-    const { click, cards } = await setup(three.slice(0, 2), "", { defaultView: "compact" });
-    click(".cards4links-remove-card", 0);
+    const { choose, cards } = await setup(three.slice(0, 2), "", { defaultView: "compact" });
+    choose("Remove this card", 0);
     expect(cards()).toEqual(["bbb.com compact true"]);
   });
 
   it("is not offered on a single card", async () => {
     const { root } = await setup([card("aaa", "card")]);
-    expect(root.querySelector(".cards4links-remove-card")).toBeNull();
+    expect(openMenu(root).titles).not.toContain("Remove this card");
+  });
+});
+
+describe("grid", () => {
+  const two = ["aaa", "bbb"].map((n) => card(n, "grid"));
+
+  it("draws a grid when the first card says so, a carousel otherwise", async () => {
+    const grid = await setup(two);
+    expect(grid.root.querySelectorAll(".cards4links-grid > [data-view=grid]")).toHaveLength(2);
+    expect(grid.root.querySelector(".cards4links-carousel")).toBeNull();
+    const carousel = await setup([card("aaa", "carousel"), card("bbb", "grid")]);
+    expect(carousel.root.querySelector(".cards4links-carousel")).not.toBeNull();
+  });
+
+  it("switches the whole group from the menu", async () => {
+    const { root, choose, cards } = await setup(["aaa", "bbb"].map((n) => card(n, "carousel")));
+    expect(openMenu(root).checked).toEqual(["Carousel"]);
+    choose("Grid", 1);
+    expect(cards()).toEqual(["aaa.com grid true", "bbb.com grid true"]);
+  });
+
+  it("stays a grid when links are added", async () => {
+    const { add, cards } = await setup(two);
+    await add("https://ccc.com");
+    expect(cards().map((c) => c.split(" ")[1])).toEqual(["grid", "grid", "grid"]);
   });
 });
