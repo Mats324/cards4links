@@ -2,6 +2,7 @@ import { App, Notice, PluginSettingTab, SecretComponent, type SettingDefinitionI
 import Cards4Links from "./main";
 import { CacheCleanupModal } from "./cache-cleanup-modal";
 import { ConfirmModal } from "./confirm-modal";
+import { TipsModal } from "./tips-modal";
 import { LanguageSetting, t } from "./i18n";
 import type { RaindropCollection } from "./raindrop";
 
@@ -122,6 +123,7 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
             },
           },
           this.counterSetting(),
+          this.tipsSetting(),
         ],
       },
       {
@@ -285,6 +287,23 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
     ];
   }
 
+  private tipsSetting(): SettingDefinitionRender {
+    return {
+      name: t("settings.tips"),
+      desc: t("settings.tipsDesc"),
+      render: (setting) => {
+        setting
+          .setName(t("settings.tips"))
+          .setDesc(t("settings.tipsDesc"))
+          .addButton((btn) =>
+            btn.setButtonText(t("settings.tipsButton")).onClick(() => {
+              new TipsModal(this.app, this.plugin.settings.milestonesShown).open();
+            })
+          );
+      },
+    };
+  }
+
   private counterSetting(): SettingDefinitionRender {
     return {
       name: t("settings.cardsCreated"),
@@ -436,6 +455,9 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
         this.plugin.setLanguage(lang);
         this.plugin.refreshCards();
         return this.plugin.saveSettings().then(() => {
+          // Obsidian does not draw again the row that has the focus
+          const focused = this.containerEl.ownerDocument.activeElement;
+          if (focused?.instanceOf(HTMLElement)) focused.blur();
           this.update();
         });
       }

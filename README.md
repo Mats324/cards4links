@@ -40,7 +40,7 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
 - **Image Caching** — Download images to vault for offline access (TTL configurable)
 - **Cache Cleanup** — Browse and delete cached images from a dedicated modal, or empty it with the command **"Clear image cache"**
 - **Localized (EN/IT)** — Interface language follows Obsidian, with an optional manual override (Settings → Language)
-- **Milestone Notifications** — Get useful tips as you create your 1st, 5th, 10th… card, plus a welcome notice on first activation
+- **Milestone Notifications** — Get useful tips as you create your 1st, 5th, 10th… card, plus a welcome notice on first activation. Read them again from Settings → Tips
 - **Card Counter** — Track how many cards you've created (visible in Settings, with a reset option), plus a global lifetime total that is never reset
 
 ### Specific Features
@@ -165,6 +165,7 @@ Settings are organized into five sections.
 | Setting | Description |
 |---------|-------------|
 | Language | 🌐 Auto (follows Obsidian) / 🇬🇧 English / 🇮🇹 Italiano |
+| Tips | Read again the tips received so far |
 | Cards Created | Cards generated since last reset (with Reset button) plus a total lifetime count that is never reset |
 
 ## ❤️ Support

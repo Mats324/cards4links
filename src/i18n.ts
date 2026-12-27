@@ -15,15 +15,15 @@ const en = {
   "milestone.1":
     "First card created! 🎉 Enable 'Enhance default paste' in settings to convert URLs automatically on paste.",
   "milestone.3":
-    "3 cards created! Select 2+ URLs and press Mod+Shift+C to build a carousel.",
+    "3 cards created! Select 2+ URLs and press Mod+Shift+C to build a carousel, or turn it into a grid from the ⋯ menu.",
   "milestone.5":
     "5 cards created! 🎉 Thanks for using Cards4Links! https://github.com/Mats324/cards4links",
   "milestone.10":
     "10 cards created! Try a card theme (light/dark) in settings for a different look.",
   "milestone.25":
-    "25 cards created! Enable the 'watched/read' checkbox to track videos and articles.",
+    "25 cards created! Mark videos and articles as watched or read with the circle on each card.",
   "milestone.50":
-    "50 cards created! Explore other card views (compact, minimal) to save space.",
+    "50 cards created! Try the other views from the ⋯ menu: cover, compact and minimal.",
   "milestone.100":
     "100 cards created! Turn on 'Cache images locally' to keep card images available offline.",
   "notice.selectTwoUrls": "Cards4Links: select 2+ URLs to create a carousel",
@@ -119,6 +119,9 @@ const en = {
   "cache.clearButton": "Clear cache",
   "editor.thumbnail": "Image position",
   "editor.thumbnailDefault": "As in settings",
+  "settings.tips": "Tips",
+  "settings.tipsDesc": "Read again the tips you have received so far.",
+  "settings.tipsButton": "Show tips",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -256,15 +259,15 @@ const it: Translations = {
   "milestone.1":
     "Prima card creata! 🎉 Attiva 'Migliora incolla predefinito' nelle impostazioni per convertire automaticamente gli URL in card all'incolla.",
   "milestone.3":
-    "3 card create! Seleziona 2+ URL e premi Mod+Shift+C per creare un carosello.",
+    "3 card create! Seleziona 2+ URL e premi Mod+Shift+C per creare un carosello, o trasformalo in griglia dal menu ⋯.",
   "milestone.5":
     "5 card create! 🎉 Grazie per usare Cards4Links! https://github.com/Mats324/cards4links",
   "milestone.10":
     "10 card create! Prova un tema card (chiaro/scuro) nelle impostazioni per un aspetto diverso.",
   "milestone.25":
-    "25 card create! Attiva la checkbox 'guardato/letto' per monitorare video e articoli.",
+    "25 card create! Segna video e articoli come visti o letti con il cerchio su ogni card.",
   "milestone.50":
-    "50 card create! Esplora le altre viste card (compatta, minimale) per risparmiare spazio.",
+    "50 card create! Prova le altre viste dal menu ⋯: copertina, compatta e minimale.",
   "milestone.100":
     "100 card create! Attiva 'Salva immagini localmente' per mantenere le immagini delle card disponibili offline.",
   "notice.selectTwoUrls": "Cards4Links: seleziona 2+ URL per creare un carosello",
@@ -361,6 +364,9 @@ const it: Translations = {
   "cache.clearButton": "Svuota cache",
   "editor.thumbnail": "Posizione immagine",
   "editor.thumbnailDefault": "Come nelle impostazioni",
+  "settings.tips": "Suggerimenti",
+  "settings.tipsDesc": "Rileggi i suggerimenti ricevuti finora.",
+  "settings.tipsButton": "Mostra suggerimenti",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",

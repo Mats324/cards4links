@@ -18,6 +18,7 @@ import { CardGenerator } from "./card-generator";
 import { CardEditModal } from "./card-edit-modal";
 import { CardProcessor, type CardServices } from "./card-processor";
 import { ConfirmModal } from "./confirm-modal";
+import { CARD_MILESTONES } from "./tips-modal";
 import {
   deleteFiles,
   findCacheFolders,
@@ -42,7 +43,7 @@ import { RaindropSearchModal } from "./raindrop-search-modal";
 import { EditorExtensions, TextChange } from "./editor-extensions";
 import { hoverEnhanceExtension } from "./hover-enhance";
 import type { HoverConvertPayload } from "./hover-enhance";
-import { LanguageSetting, TKey, resolveLang, setLanguage as applyLang, t } from "./i18n";
+import { LanguageSetting, resolveLang, setLanguage as applyLang, t } from "./i18n";
 
 const WELCOME_DELAY_MS = 1500;
 
@@ -51,15 +52,6 @@ interface AppSettingManager {
   openTabById(id: string): void;
 }
 
-const CARD_MILESTONES: { threshold: number; key: TKey }[] = [
-  { threshold: 1, key: "milestone.1" },
-  { threshold: 3, key: "milestone.3" },
-  { threshold: 5, key: "milestone.5" },
-  { threshold: 10, key: "milestone.10" },
-  { threshold: 25, key: "milestone.25" },
-  { threshold: 50, key: "milestone.50" },
-  { threshold: 100, key: "milestone.100" },
-];
 
 /** Reads a card section; null when it is invalid or already in Raindrop. */
 function readUnsavedCard(section: string): RaindropCard | null {
@@ -629,6 +621,8 @@ export default class Cards4Links extends Plugin {
       DEFAULT_SETTINGS,
       data
     );
+    // Never add to the array in the defaults
+    this.settings.milestonesShown = [...this.settings.milestonesShown];
 
     if (!this.settings.enableWatchedMigrated) {
       this.settings.enableWatched = true;
