@@ -1,3 +1,4 @@
+import { isSafeLink, parseUrl } from "./utils";
 import type { LinkMetadata } from "./metadata-parser";
 import type { CardTheme, CardView, ThumbnailPosition } from "./settings";
 
@@ -14,11 +15,13 @@ export interface RenderedCard {
 }
 
 export function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
+  return parseUrl(url)?.hostname ?? "";
+}
+
+/** Shapes that lose too much when cut to fill the space, such as logos. */
+function isOddShape({ naturalWidth, naturalHeight }: HTMLImageElement): boolean {
+  const ratio = naturalWidth / naturalHeight;
+  return ratio < 1.3 || ratio > 2.8;
 }
 
 /**
@@ -47,7 +50,7 @@ export function drawCard(
   main.createEl("a", {
     cls: "cards4links-title-text",
     text: String(data.title),
-    attr: { href: data.url },
+    attr: isSafeLink(String(data.url)) ? { href: String(data.url) } : {},
   });
   if (data.description) {
     main.createDiv({
@@ -82,6 +85,9 @@ export function drawCard(
     const img = media.createEl("img", {
       cls: "cards4links-thumbnail",
       attr: { src, alt: "", draggable: "false" },
+    });
+    img.addEventListener("load", () => {
+      if (isOddShape(img)) container.dataset.fit = "contain";
     });
     img.addEventListener("error", () => {
       img.remove();

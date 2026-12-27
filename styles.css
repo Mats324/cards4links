@@ -230,8 +230,15 @@
   aspect-ratio: 1.91;
 }
 
-.cards4links-container[data-view="cover"] {
-  max-width: 560px;
+/* As wide as the note, but never so tall that it fills the screen */
+.cards4links-container[data-view="cover"] .cards4links-media {
+  max-height: 340px;
+}
+
+/* Logos, book covers and banners are shown whole */
+.cards4links-container[data-fit="contain"]:is([data-view="cover"], [data-view="carousel"], [data-view="grid"])
+  .cards4links-thumbnail {
+  object-fit: contain;
 }
 
 .cards4links-container[data-view="carousel"] .cards4links-main,
@@ -378,85 +385,91 @@
   height: 100%;
 }
 
-.cards4links-carousel .cards4links-carousel-prev,
-.cards4links-carousel .cards4links-carousel-next {
-  position: absolute;
-  top: 30%;
-  z-index: 3;
+/* Below the slides, so that it never covers an image */
+.cards4links-carousel-nav {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 50%;
-  background: var(--background-primary);
-  color: var(--text-normal);
-  cursor: pointer;
+  gap: var(--size-4-2);
+  padding-top: var(--size-4-1);
 }
 
-.cards4links-carousel .cards4links-carousel-prev:hover,
-.cards4links-carousel .cards4links-carousel-next:hover {
-  color: var(--interactive-accent);
-  border-color: var(--interactive-accent);
-}
-
-.cards4links-carousel .cards4links-carousel-prev {
-  left: var(--size-4-2);
-}
-
-.cards4links-carousel .cards4links-carousel-next {
-  right: var(--size-4-2);
-}
-
-.cards4links-carousel .cards4links-carousel-prev:disabled,
-.cards4links-carousel .cards4links-carousel-next:disabled {
+.cards4links-carousel-nav[hidden] {
   display: none;
 }
 
-.cards4links-carousel-dots {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--size-4-2);
-  padding-top: var(--size-4-2);
+.cards4links-carousel-nav .clickable-icon {
+  color: var(--text-muted);
 }
 
+.cards4links-carousel-nav .clickable-icon:hover {
+  color: var(--interactive-accent);
+}
+
+.cards4links-carousel-nav .clickable-icon:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.is-mobile .cards4links-carousel-nav .clickable-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.cards4links-carousel-position {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cards4links-carousel-counter {
+  min-width: 6em;
+  color: var(--text-muted);
+  font-size: var(--font-smaller);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* A small dot inside an area large enough to press */
 .cards4links-carousel .cards4links-carousel-dot {
-  width: 8px;
-  height: 8px;
-  padding: 0;
+  width: 24px;
+  height: 24px;
+  padding: 8px;
   border: none;
   border-radius: 50%;
-  background: var(--background-modifier-border-hover);
+  background: var(--background-modifier-border-hover) content-box;
   box-shadow: none;
   cursor: pointer;
 }
 
 .cards4links-carousel .cards4links-carousel-dot:hover,
 .cards4links-carousel .cards4links-carousel-dot-active {
-  background: var(--interactive-accent);
+  background: var(--interactive-accent) content-box;
 }
 
-/* Narrow: one card at a time, with the next one in sight. Swipe, no arrows */
+@container (min-width: 800px) {
+  .cards4links-carousel-slide {
+    flex-basis: calc((100% - var(--size-4-3) * 2) / 3);
+  }
+
+  /* Only two cards: no room left empty */
+  .cards4links-carousel-slide:first-child:nth-last-child(2),
+  .cards4links-carousel-slide:first-child:nth-last-child(2) ~ .cards4links-carousel-slide {
+    flex-basis: calc(50% - var(--size-4-3) / 2);
+  }
+}
+
+/* Narrow: one card at a time, with the next one in sight */
 @container (max-width: 480px) {
   .cards4links-carousel-slide {
     flex-basis: 88%;
   }
-
-  .cards4links-carousel .cards4links-carousel-prev,
-  .cards4links-carousel .cards4links-carousel-next {
-    display: none;
-  }
 }
 
 .cards4links-carousel-viewport:focus-visible,
-.cards4links-carousel .cards4links-carousel-prev:focus-visible,
-.cards4links-carousel .cards4links-carousel-next:focus-visible,
-.cards4links-carousel .cards4links-carousel-dot:focus-visible {
+.cards4links-carousel-nav button:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -600,7 +613,7 @@
 
 /* Create and edit window: the preview is only to look at */
 .cards4links-preview {
-  margin-bottom: var(--size-4-4);
+  margin-block: var(--size-4-2) var(--size-4-4);
 }
 
 /* Cache cleanup modal */

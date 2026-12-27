@@ -81,6 +81,17 @@ export const DEFAULT_SETTINGS: Cards4LinksSettings = {
   raindropTags: "",
 };
 
+/** Settings that change how cards look or what they offer. */
+const CARD_SETTINGS = [
+  "theme",
+  "thumbnailPosition",
+  "defaultView",
+  "enableWatched",
+  "cacheImages",
+  "cacheTTL",
+  "raindropEnabled",
+];
+
 export class Cards4LinksSettingTab extends PluginSettingTab {
   private collections: RaindropCollection[] = [];
 
@@ -423,6 +434,7 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
         if (lang !== "auto" && lang !== "en" && lang !== "it") return;
         s.language = lang;
         this.plugin.setLanguage(lang);
+        this.plugin.refreshCards();
         return this.plugin.saveSettings().then(() => {
           this.update();
         });
@@ -464,6 +476,7 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
         (s as unknown as Record<string, unknown>)[key] = value;
     }
     void this.plugin.saveSettings();
+    if (CARD_SETTINGS.includes(key)) this.plugin.refreshCards();
     if (
       key === "hoverEnhance" ||
       key === "raindropEnabled" ||

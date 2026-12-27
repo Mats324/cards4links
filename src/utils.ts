@@ -20,6 +20,41 @@ export function isImage(text: string): boolean {
   return imageRegex.test(text);
 }
 
+export function parseUrl(url: string): URL | null {
+  // URL.canParse and URL.parse are missing on older phones
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * False for links that would run code inside Obsidian. Notes can come from
+ * other people; app links such as obsidian:// are fine.
+ */
+export function isSafeLink(url: string): boolean {
+  return !/^(javascript|data|vbscript|blob):$/.test(parseUrl(url)?.protocol ?? "");
+}
+
+/** Like Promise.all over a map, with at most `limit` running at a time. */
+export async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  run: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /** Adds https:// to addresses without a scheme, such as `www.` ones. */
 export function normalizeUrl(url: string): string {
   return /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `https://${url}`;

@@ -38,14 +38,14 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
 - **Responsive** — Looks great on desktop and mobile
 - **Card Theme** — Force light or dark card colors independently of Obsidian
 - **Image Caching** — Download images to vault for offline access (TTL configurable)
-- **Cache Cleanup** — Browse and delete cached images from a dedicated modal
+- **Cache Cleanup** — Browse and delete cached images from a dedicated modal, or empty it with the command **"Clear image cache"**
 - **Localized (EN/IT)** — Interface language follows Obsidian, with an optional manual override (Settings → Language)
 - **Milestone Notifications** — Get useful tips as you create your 1st, 5th, 10th… card, plus a welcome notice on first activation
 - **Card Counter** — Track how many cards you've created (visible in Settings, with a reset option), plus a global lifetime total that is never reset
 
 ### Specific Features
 - **Edit Button** — Change title, description, image or link of any card
-- **More Menu (⋯)** — Change view, copy the link, add links, remove a card from a group
+- **More Menu (⋯)** — Change view, copy the link, refresh the image, add links, remove a card from a group
 - **Custom Thumbnails** — Display on the right, left, or hide entirely
 - **Quick Settings** — `Ctrl+Shift+,` to open plugin settings directly
 
@@ -88,7 +88,7 @@ There is no automatic sync: later changes on either side are not copied to the o
 | Carousel | `carousel` | Group of cards to scroll through |
 | Grid | `grid` | Group of cards side by side |
 
-A group takes the view of its first card.
+A group takes the view of its first card. A carousel shows arrows and dots only when some cards are out of view; swipe, or use the arrow keys, Home and End.
 
 ### Writing a card by hand
 
@@ -99,10 +99,11 @@ title: "My title"
 description: "Optional"
 image: https://example.com/image.png
 view: cover
+thumbnail: left
 ```
 ````
 
-Only `url` and `title` are required. Separate more cards with a `---` line to make a group.
+Only `url` and `title` are required. `thumbnail` (`left`, `right` or `none`) sets the image position for that card alone. Separate more cards with a `---` line to make a group.
 
 ## Installation
 

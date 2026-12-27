@@ -1,18 +1,14 @@
 import { App, Editor, Notice, TFile, requestUrl } from "obsidian";
 import { MetadataParser, LinkMetadata } from "./metadata-parser";
 import { EditorExtensions } from "./editor-extensions";
-import { LinkMatch, normalizeUrl } from "./utils";
+import { LinkMatch, mapLimit, normalizeUrl } from "./utils";
 import { joinSections } from "./card-block";
 import type { CardView, CacheLocation } from "./settings";
 import type { Bookmark } from "./raindrop";
 import { t } from "./i18n";
-import {
-  hashUrl,
-  downloadImage,
-  getCacheFolderPath,
-  ensureFolder,
-  addToManifest,
-} from "./image-cache";
+import { getCacheFolderPath, hashUrl, storeImage } from "./image-cache";
+
+const MAX_PARALLEL_FETCHES = 5;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
@@ -100,8 +96,8 @@ export class CardGenerator {
     links: LinkMatch[],
     sourceFile: TFile | null
   ): Promise<FetchedCards> {
-    const results = await Promise.all(
-      links.map((link) => this.fetchMetadata(normalizeUrl(link.url)))
+    const results = await mapLimit(links, MAX_PARALLEL_FETCHES, (link) =>
+      this.fetchMetadata(normalizeUrl(link.url))
     );
     const metadataList = results.filter((r): r is LinkMetadata => r !== undefined);
 
@@ -185,6 +181,7 @@ export class CardGenerator {
     if (md.image) lines.push(`image: ${md.image}`);
     if (md.imageLocal) lines.push(`imageLocal: ${JSON.stringify(md.imageLocal)}`);
     lines.push("watched: false", `view: ${view}`);
+    if (md.thumbnail) lines.push(`thumbnail: ${md.thumbnail}`);
     if (md.raindrop) lines.push(`raindrop: ${md.raindrop}`);
     return lines.join("\n");
   }
@@ -212,35 +209,16 @@ export class CardGenerator {
     metadata: LinkMetadata,
     sourceFile: TFile | null
   ): Promise<void> {
+    if (!this.app || !metadata.image || !/^https?:/i.test(metadata.image)) return;
     try {
       const folder = getCacheFolderPath(
         sourceFile,
         this.cacheLocation,
         this.cacheFolder
       );
-      await ensureFolder(this.app!, folder);
-
-      const filename = await hashUrl(metadata.image!);
-      const existing = this.app!.vault.getAbstractFileByPath(
-        `${folder}/${filename}`
-      );
-      if (!existing) {
-        const buffer = await downloadImage(metadata.image!);
-        await this.app!.vault.createBinary(`${folder}/${filename}`, buffer);
-      }
-
-      const file = this.app!.vault.getAbstractFileByPath(
-        `${folder}/${filename}`
-      );
-
-      await addToManifest(this.app!, folder, {
-        filename,
-        originalUrl: metadata.image!,
-        cachedAt: new Date().toISOString(),
-        size: file && file instanceof TFile ? file.stat.size : 0,
-      });
-
-      metadata.imageLocal = `${folder}/${filename}`;
+      const path = `${folder}/${await hashUrl(metadata.image)}`;
+      await storeImage(this.app, metadata.image, path);
+      metadata.imageLocal = path;
     } catch (e) {
       console.error("Cards4Links: failed to cache image", e);
     }

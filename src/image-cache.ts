@@ -27,9 +27,69 @@ export async function hashUrl(url: string): Promise<string> {
   return `${hex}.${extension(url)}`;
 }
 
-export async function downloadImage(url: string): Promise<ArrayBuffer> {
-  const res = await requestUrl(url);
-  return res.arrayBuffer;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+
+/** Downloads an image; refuses other content and files that are too large. */
+async function downloadImage(url: string): Promise<ArrayBuffer> {
+  const { arrayBuffer, headers = {} } = await requestUrl(url);
+  const typeHeader = Object.keys(headers).find((h) => h.toLowerCase() === "content-type");
+  const type = typeHeader ? headers[typeHeader] : "";
+  if (type && !/^(image\/|application\/octet-stream|binary\/)/i.test(type)) {
+    throw new Error(`not an image: ${type}`);
+  }
+  if (arrayBuffer.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error(`image too large: ${arrayBuffer.byteLength} bytes`);
+  }
+  return arrayBuffer;
+}
+
+/** Splits a vault path in folder and file name. */
+function splitPath(path: string): [string, string] {
+  const slash = path.lastIndexOf("/");
+  return [path.slice(0, Math.max(slash, 0)), path.slice(slash + 1)];
+}
+
+/**
+ * Saves an image in the cache, at `path`, and records it in the manifest next to
+ * it. A file already there is kept, unless `refresh` asks for a new download.
+ */
+export async function storeImage(
+  app: App,
+  url: string,
+  path: string,
+  refresh = false
+): Promise<void> {
+  const [folder, filename] = splitPath(path);
+  const existing = app.vault.getAbstractFileByPath(path);
+  if (existing && !refresh) return;
+
+  const buffer = await downloadImage(url);
+  if (existing instanceof TFile) {
+    await app.vault.modifyBinary(existing, buffer);
+  } else {
+    if (folder) await ensureFolder(app, folder);
+    await app.vault.createBinary(path, buffer);
+  }
+  await addToManifest(app, folder, {
+    filename,
+    originalUrl: url,
+    cachedAt: new Date().toISOString(),
+    size: buffer.byteLength,
+  });
+}
+
+/** Downloads the image again when its time in the cache is over. */
+export async function refreshExpired(
+  app: App,
+  url: string,
+  path: string,
+  ttlDays: number
+): Promise<void> {
+  if (ttlDays <= 0) return;
+  const [folder, filename] = splitPath(path);
+  const manifest = await getManifest(app, folder);
+  const entry = manifest.files.find((f) => f.filename === filename);
+  if (entry && isExpired(entry, ttlDays)) await storeImage(app, url, path, true);
 }
 
 export function getCacheFolderPath(
@@ -41,7 +101,7 @@ export function getCacheFolderPath(
   return normalizePath(parent ? `${parent.path}/${folderName}` : folderName);
 }
 
-export async function ensureFolder(app: App, path: string): Promise<void> {
+async function ensureFolder(app: App, path: string): Promise<void> {
   const existing = app.vault.getAbstractFileByPath(path);
   if (existing && existing instanceof TFolder) return;
   await app.vault.createFolder(path);
@@ -103,7 +163,7 @@ async function updateManifest(
   }
 }
 
-export async function addToManifest(
+async function addToManifest(
   app: App,
   folder: string,
   entry: CacheEntry
@@ -115,7 +175,7 @@ export async function addToManifest(
   });
 }
 
-export async function removeFromManifest(
+async function removeFromManifest(
   app: App,
   folder: string,
   filenames: string[]

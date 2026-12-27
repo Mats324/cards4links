@@ -20,6 +20,9 @@ class ButtonComponent extends Control<HTMLButtonElement> {
     this.el.disabled = disabled;
     return this;
   }
+  setDestructive(): this {
+    return this;
+  }
   setTooltip(): this {
     return this;
   }
@@ -119,9 +122,20 @@ export class Setting {
   }
 }
 export class MarkdownView {}
+export class MarkdownRenderChild {
+  private cleanups: (() => void)[] = [];
+  constructor(public containerEl: HTMLElement) {}
+  register(cleanup: () => void): void {
+    this.cleanups.push(cleanup);
+  }
+  unload(): void {
+    for (const cleanup of this.cleanups) cleanup();
+  }
+}
 export class SecretComponent {}
 export class Modal {
   contentEl = document.createElement("div");
+  titleEl = document.createElement("div");
   constructor(public app: unknown) {}
   open(): void {
     document.body.appendChild(this.contentEl);

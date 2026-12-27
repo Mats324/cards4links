@@ -203,3 +203,95 @@ describe("views", () => {
     expect(root.querySelector("a button")).toBeNull();
   });
 });
+
+describe("image position of one card", () => {
+  const source = "url: https://a.com\ntitle: A\nimage: https://a.com/i.png";
+  const shown = (root: HTMLElement) =>
+    root.querySelector(".cards4links-container")?.getAttribute("data-thumbnail");
+
+  it("wins over the settings, when valid", async () => {
+    const settings = { thumbnailPosition: "right" as const };
+    const draw = async (extra: string) =>
+      shown((await renderCard(new FakeApp(), source + extra, settings)).root);
+    expect(await draw("\nthumbnail: left")).toBe("left");
+    expect(await draw("\nthumbnail: nope")).toBe("right");
+    expect(await draw("")).toBe("right");
+  });
+
+  it("is set and removed from the window", async () => {
+    const run = async (block: string, value: string) => {
+      const app = new FakeApp();
+      app.editor = new FakeEditor(fenced(block));
+      const { root } = await renderCard(app, block);
+      root.querySelector<HTMLElement>(".cards4links-edit")!.click();
+      const select = modal().root.querySelectorAll("select")[1];
+      select.value = value;
+      select.dispatchEvent(new Event("input"));
+      await modal().press("Save");
+      return app.editor.text;
+    };
+    expect(await run(source, "left")).toBe(fenced(`${source}\nthumbnail: left`));
+    expect(await run(`${source}\nthumbnail: left`, "")).toBe(fenced(source));
+  });
+});
+
+describe("cards on screen", () => {
+  const source = "url: https://a.com\ntitle: A";
+
+  it("follow the settings, until they leave the page", async () => {
+    const { root, plugin, unload } = await renderCard(new FakeApp(), source);
+    const theme = () => root.querySelector("[data-theme]")?.getAttribute("data-theme");
+    plugin.settings.theme = "dark";
+    plugin.refreshCards();
+    expect(theme()).toBe("dark");
+    expect(root.children).toHaveLength(1);
+    unload();
+    plugin.settings.theme = "light";
+    plugin.refreshCards();
+    expect(theme()).toBe("dark");
+  });
+});
+
+it("reads the page when Enter is pressed in the link field", async () => {
+  const app = new FakeApp();
+  app.editor = new FakeEditor("|");
+  makePlugin(app).openCardCreator(app.editor.asEditor());
+  modal().type(0, "example.com/a");
+  modal()
+    .root.querySelector("input")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  await flush();
+  expect(modal().values()[1]).toBe('Page "title"');
+});
+
+describe("links that run code", () => {
+  const href = async (url: string) => {
+    const { root } = await renderCard(new FakeApp(), `url: ${JSON.stringify(url)}\ntitle: A`);
+    return root.querySelector(".cards4links-title-text")!.getAttribute("href");
+  };
+
+  it.each([
+    "javascript:alert(1)",
+    " JavaScript:alert(1)",
+    "java\nscript:alert(1)",
+    "\u0001javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:x",
+  ])("are not clickable: %j", async (url) => {
+    expect(await href(url)).toBeNull();
+  });
+
+  it.each(["https://a.com", "obsidian://open?vault=x", "mailto:a@b.c", "file:///c:/a.pdf"])(
+    "leave %s alone",
+    async (url) => {
+      expect(await href(url)).toBe(url);
+    }
+  );
+});
+
+it("puts the cursor in the link field of a new card", () => {
+  const app = new FakeApp();
+  app.editor = new FakeEditor("|");
+  makePlugin(app).openCardCreator(app.editor.asEditor());
+  expect(document.activeElement).toBe(modal().root.querySelector("input"));
+});

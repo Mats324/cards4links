@@ -4,8 +4,8 @@ import { CacheCleanupModal } from "../src/cache-cleanup-modal";
 import { CardProcessor } from "../src/card-processor";
 import { getCacheFolderPath } from "../src/image-cache";
 import type Cards4Links from "../src/main";
-import { FakeApp, flush, makePlugin, renderCard } from "./mocks/fakes";
-import { TFile, requestUrl } from "./mocks/obsidian";
+import { FakeApp, FakeEditor, flush, makePlugin, openMenu, renderCard } from "./mocks/fakes";
+import { TFile, notices, requestUrl } from "./mocks/obsidian";
 
 const REMOTE = "https://aaa.com/i.png";
 const OLD = "2020-01-01T00:00:00.000Z";
@@ -130,4 +130,79 @@ it("forces the theme on buttons and carousel controls too", () => {
   expect(
     draw(`${one}\n---\n${one}`).querySelector("[data-theme=dark] .cards4links-carousel-next")
   ).not.toBeNull();
+});
+
+describe("refreshing and clearing", () => {
+  const block = (extra = "") => `url: https://aaa.com\ntitle: A\nimage: ${REMOTE}${extra}`;
+  const fenced = (source: string) => `\`\`\`cardlink\n${source}\n\`\`\``;
+  const image = (type = "image/png", size = 1) =>
+    requestUrl.mockResolvedValue({
+      headers: { "Content-Type": type },
+      arrayBuffer: new ArrayBuffer(size),
+    });
+
+  async function refresh(source: string, app = new FakeApp()) {
+    app.activeFile = new TFile("My Notes/a.md");
+    app.files.set("My Notes/a.md", "");
+    app.editor = new FakeEditor(fenced(source));
+    const { root } = await renderCard(app, source, {
+      cacheImages: true,
+      cacheLocation: "note-relative",
+    });
+    openMenu(root).choose("Refresh image");
+    await flush();
+    return { app, root, text: app.editor.text };
+  }
+
+  it("downloads the image again without touching the note", async () => {
+    const app = new FakeApp();
+    app.addManifest("c", ["i.png"], OLD);
+    image();
+    const source = block('\nimageLocal: "c/i.png"');
+    const { root, text } = await refresh(source, app);
+    expect(app.files.get("c/i.png")).toBe("refreshed");
+    expect(app.files.get("c/_manifest.json")).not.toContain(OLD);
+    expect(text).toBe(fenced(source));
+    expect(thumbnail(root)?.getAttribute("src")).toBe("app://c/i.png");
+  });
+
+  it("starts caching an image that was not", async () => {
+    image();
+    const { text, app } = await refresh(block());
+    const [, path] = /imageLocal: "(.+)"/.exec(text)!;
+    expect(path).toMatch(/^My Notes\/cards4links-cache\/\w+\.png$/);
+    expect(app.files.has(path)).toBe(true);
+  });
+
+  it.each([
+    ["text/html", 1],
+    ["image/png", 26 * 1024 * 1024],
+  ])("refuses to store %s of %i bytes", async (type, size) => {
+    image(type, size);
+    const { text, app } = await refresh(block());
+    expect(text).toBe(fenced(block()));
+    expect([...app.files.keys()]).toEqual(["My Notes/a.md"]);
+    expect(notices.at(-1)).toContain("couldn't download");
+  });
+
+  it("is not offered when images are not cached", async () => {
+    const { root } = await renderCard(new FakeApp(), block());
+    expect(openMenu(root).titles).not.toContain("Refresh image");
+  });
+
+  it("clears every cache after asking, and nothing else", async () => {
+    const app = new FakeApp();
+    app.addManifest("cards4links-cache", ["a.png"]);
+    app.addManifest("One/cards4links-cache", ["b.png"]);
+    app.files.set("cards4links-cache/mine.txt", "keep");
+    await makePlugin(app).clearCache();
+    expect(app.trashed).toEqual([]);
+    const button = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Clear cache"
+    );
+    button!.click();
+    await flush();
+    expect(app.trashed.sort()).toEqual(["One/cards4links-cache/b.png", "cards4links-cache/a.png"]);
+    expect(app.files.has("cards4links-cache/mine.txt")).toBe(true);
+  });
 });

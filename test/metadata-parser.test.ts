@@ -19,3 +19,18 @@ it("drops an image address that is not valid", async () => {
   const html = '<title>T</title><meta property="og:image" content="http://">';
   expect((await new MetadataParser(PAGE, html).parse())?.image).toBeUndefined();
 });
+
+it.each([
+  ['<link rel="shortcut icon" href="/s.ico">', "s.ico"],
+  ['<link rel="apple-touch-icon" href="/t.png"><link rel="ICON" href="/i.png">', "i.png"],
+  ['<link rel="apple-touch-icon-precomposed" href="/t.png">', "t.png"],
+  ['<link rel="mask-icon" href="/m.svg">', undefined],
+])("finds the icon in %s", async (links, file) => {
+  const metadata = await new MetadataParser(PAGE, `<title>T</title>${links}`).parse();
+  expect(metadata?.favicon).toBe(file && `http://aaa.com:8080/${file}`);
+});
+
+it("uses the Twitter image when there is no Open Graph one", async () => {
+  const html = '<title>T</title><meta name="twitter:image" content="/t.png">';
+  expect((await new MetadataParser(PAGE, html).parse())?.image).toBe("http://aaa.com:8080/t.png");
+});

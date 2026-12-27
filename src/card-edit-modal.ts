@@ -2,8 +2,9 @@ import { App, ButtonComponent, Modal, Notice, Setting, TextAreaComponent, TextCo
 import { CardLook, drawCard, hostOf } from "./card-view";
 import { t } from "./i18n";
 import type { LinkMetadata } from "./metadata-parser";
-import { SINGLE_VIEWS, isCardView, type CardView } from "./settings";
-import { normalizeUrl } from "./utils";
+import { SINGLE_VIEWS, isCardView, isThumbnailPosition } from "./settings";
+import type { CardView, ThumbnailPosition } from "./settings";
+import { isSafeLink, normalizeUrl, parseUrl } from "./utils";
 
 export interface CardDraft {
   url: string;
@@ -11,12 +12,16 @@ export interface CardDraft {
   description: string;
   image: string;
   favicon?: string;
+  /** Empty to follow the settings. */
+  thumbnail: ThumbnailPosition | "";
 }
 
 export interface CardEditOptions {
   isNew: boolean;
   card: CardDraft;
   look: CardLook;
+  /** Image position from the settings. */
+  defaultThumbnail: ThumbnailPosition;
   /** Off for cards in a group, which share one view. */
   canChooseView: boolean;
   fetch(url: string): Promise<LinkMetadata | undefined>;
@@ -51,11 +56,6 @@ export class CardEditModal extends Modal {
     contentEl.createEl("h2", {
       text: t(options.isNew ? "editor.createTitle" : "editor.editTitle"),
     });
-    this.previewEl = contentEl.createDiv({
-      cls: "cards4links-preview",
-      attr: { inert: "" },
-    });
-
     const urlSetting = this.addField(contentEl, "url", t("editor.url"));
     urlSetting.addButton((btn) => {
       this.fetchButton = btn;
@@ -64,6 +64,10 @@ export class CardEditModal extends Modal {
       btn.onClick(() => {
         void this.fetchDetails(true);
       });
+    });
+    this.previewEl = contentEl.createDiv({
+      cls: "cards4links-preview",
+      attr: { inert: "" },
     });
     this.addField(contentEl, "title", t("editor.title"), t("editor.titleDesc"));
     this.addField(contentEl, "description", t("modal.description"));
@@ -78,6 +82,17 @@ export class CardEditModal extends Modal {
         dropdown.onChange((view) => {
           if (!isCardView(view)) return;
           this.look.view = view;
+          this.drawPreview();
+        });
+      });
+      new Setting(contentEl).setName(t("editor.thumbnail")).addDropdown((dropdown) => {
+        dropdown.addOption("", t("editor.thumbnailDefault"));
+        for (const position of ["right", "left", "none"] as const) {
+          dropdown.addOption(position, t(`settings.thumbnail.${position}`));
+        }
+        dropdown.setValue(this.card.thumbnail);
+        dropdown.onChange((position) => {
+          this.card.thumbnail = isThumbnailPosition(position) ? position : "";
           this.drawPreview();
         });
       });
@@ -100,7 +115,10 @@ export class CardEditModal extends Modal {
       });
 
     this.drawPreview();
-    if (options.isNew && this.card.url) void this.fetchDetails(true);
+    if (!options.isNew) return;
+    if (this.card.url) void this.fetchDetails(true);
+    // Phones do not focus the first field by themselves
+    else this.inputs.get("url")?.inputEl.focus();
   }
 
   private addField(
@@ -125,7 +143,20 @@ export class CardEditModal extends Modal {
         setup(area);
       });
     } else {
-      setting.addText(setup);
+      setting.addText((text) => {
+        const { inputEl } = text;
+        if (field !== "title") {
+          inputEl.setAttribute("inputmode", "url");
+          inputEl.setAttribute("autocapitalize", "off");
+          inputEl.setAttribute("spellcheck", "false");
+        }
+        inputEl.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          void (field === "url" ? this.fetchDetails(true) : this.submit());
+        });
+        setup(text);
+      });
     }
     return setting;
   }
@@ -143,7 +174,10 @@ export class CardEditModal extends Modal {
         favicon: this.currentFavicon(),
         host: hostOf(normalizeUrl(url)),
       },
-      this.look
+      {
+        ...this.look,
+        thumbnail: this.card.thumbnail || this.options.defaultThumbnail,
+      }
     );
   }
 
@@ -154,8 +188,8 @@ export class CardEditModal extends Modal {
   /** Normalized address, or null after telling what is wrong. */
   private readUrl(): string | null {
     const url = normalizeUrl(this.card.url);
-    const isValid =
-      this.card.url !== "" && !/\s/.test(url) && URL.canParse(url) && !/^javascript:/i.test(url);
+    const parsed = this.card.url && !/\s/.test(url) ? parseUrl(url) : null;
+    const isValid = parsed !== null && isSafeLink(url);
     if (isValid) return url;
     new Notice(t("editor.invalidUrl"));
     return null;

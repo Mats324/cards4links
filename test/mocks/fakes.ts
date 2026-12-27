@@ -1,7 +1,7 @@
 import type { App, Editor, EditorPosition } from "obsidian";
 import Cards4Links from "../../src/main";
 import { DEFAULT_SETTINGS, type Cards4LinksSettings } from "../../src/settings";
-import { Menu, TFile, TFolder } from "./obsidian";
+import { MarkdownRenderChild, Menu, TFile, TFolder } from "./obsidian";
 
 /** In-memory editor. `|` in the initial text marks the selection or cursor. */
 export class FakeEditor {
@@ -141,6 +141,8 @@ interface PluginInternals {
   saveNoteToRaindrop(editor: Editor): Promise<void>;
   openRaindropSearch(editor: Editor): void;
   openCardCreator(editor: Editor): void;
+  clearCache(): Promise<void>;
+  refreshCards(): void;
 }
 
 /** Plugin instance with default settings, skipping Obsidian's lifecycle. */
@@ -148,18 +150,24 @@ export function makePlugin(app: FakeApp, settings: Partial<Cards4LinksSettings> 
   return Object.assign(Object.create(Cards4Links.prototype) as object, {
     app,
     settings: { ...DEFAULT_SETTINGS, milestonesShown: [], ...settings },
+    openCards: new Set(),
     saveSettings: async () => {},
   }) as unknown as PluginInternals;
 }
 
-type Processor = (source: string, el: HTMLElement, ctx: { getSectionInfo(): null }) => void;
+interface ProcessorContext {
+  sourcePath: string;
+  getSectionInfo(): null;
+  addChild(child: MarkdownRenderChild): void;
+}
+type Processor = (source: string, el: HTMLElement, ctx: ProcessorContext) => void;
 
 /** Renders a block through onload, so settings reach the processor as in Obsidian. */
 export async function renderCard(
   app: FakeApp,
   source: string,
   settings: Partial<Cards4LinksSettings> = {}
-): Promise<{ root: HTMLElement; plugin: PluginInternals }> {
+): Promise<{ root: HTMLElement; plugin: PluginInternals; unload: () => void }> {
   let run: Processor = () => {};
   const plugin = Object.assign(makePlugin(app, { welcomeShown: true, ...settings }), {
     loadSettings: async () => {},
@@ -175,9 +183,14 @@ export async function renderCard(
   await (plugin as unknown as { onload(): Promise<void> }).onload();
 
   const root = document.createElement("div");
-  run(source, root, { getSectionInfo: () => null });
+  let unload = () => {};
+  run(source, root, {
+    sourcePath: app.activeFile?.path ?? "Note.md",
+    getSectionInfo: () => null,
+    addChild: (child) => (unload = () => child.unload()),
+  });
   await flush();
-  return { root, plugin };
+  return { root, plugin, unload };
 }
 
 /** Opens the "more actions" menu of a card. */

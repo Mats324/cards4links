@@ -17,6 +17,21 @@ function make(tag: string, options: ElOptions = {}): HTMLElement {
   return el;
 }
 
+/** jsdom has no layout: tests set the sizes, then call `resize()`. */
+const observers = new Set<() => void>();
+export const resize = (): void => observers.forEach((run) => run());
+globalThis.ResizeObserver = class {
+  constructor(private run: () => void) {}
+  observe(): void {
+    observers.add(this.run);
+  }
+  unobserve(): void {}
+  disconnect(): void {
+    observers.delete(this.run);
+  }
+} as unknown as typeof ResizeObserver;
+export const observerCount = (): number => observers.size;
+
 // DOM helpers that Obsidian adds globally
 Object.assign(globalThis, { createDiv: (o?: ElOptions) => make("div", o) });
 Object.assign(Element.prototype, {

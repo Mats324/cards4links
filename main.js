@@ -25,6 +25,18 @@ var __spreadValues = (a, b) => {
   return a;
 };
 var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+var __objRest = (source, exclude) => {
+  var target = {};
+  for (var prop in source)
+    if (__hasOwnProp.call(source, prop) && exclude.indexOf(prop) < 0)
+      target[prop] = source[prop];
+  if (source != null && __getOwnPropSymbols)
+    for (var prop of __getOwnPropSymbols(source)) {
+      if (exclude.indexOf(prop) < 0 && __propIsEnum.call(source, prop))
+        target[prop] = source[prop];
+    }
+  return target;
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -65,7 +77,7 @@ __export(main_exports, {
   default: () => Cards4Links
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian13 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 
 // src/settings.ts
 var import_obsidian5 = require("obsidian");
@@ -136,7 +148,7 @@ var en = {
   "raindrop.insertCarousel": "Insert carousel ({count})",
   "settings.section.raindrop": "Raindrop",
   "settings.raindropEnabled": "Enable Raindrop",
-  "settings.raindropEnabledDesc": "Save cards to your Raindrop.io account and insert bookmarks as cards. Links are sent only when you save them. Reopen notes to update the buttons.",
+  "settings.raindropEnabledDesc": "Save cards to your Raindrop.io account and insert bookmarks as cards. Links are sent only when you save them.",
   "settings.raindropToken": "Raindrop token",
   "settings.raindropTokenDesc": "In Raindrop, open Settings > Integrations, create an app and copy its Test token. It is kept in Obsidian's secret storage.",
   "settings.raindropCollection": "Collection for saved cards",
@@ -164,6 +176,15 @@ var en = {
   "editor.fetching": "Fetching...",
   "editor.create": "Create",
   "editor.invalidUrl": "Cards4Links: enter a valid link",
+  "command.clearCache": "Clear image cache",
+  "menu.refreshImage": "Refresh image",
+  "notice.refreshFailed": "Cards4Links: couldn't download the image",
+  "notice.cacheEmpty": "Cards4Links: the image cache is empty",
+  "notice.clearFailed": "Cards4Links: couldn't clear the whole cache",
+  "cache.clearConfirm": "Move {count} cached image(s) to the trash? Cards will load them from the web again.",
+  "cache.clearButton": "Clear cache",
+  "editor.thumbnail": "Image position",
+  "editor.thumbnailDefault": "As in settings",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -330,7 +351,7 @@ var it = {
   "raindrop.insertCarousel": "Inserisci carosello ({count})",
   "settings.section.raindrop": "Raindrop",
   "settings.raindropEnabled": "Attiva Raindrop",
-  "settings.raindropEnabledDesc": "Salva le card nel tuo account Raindrop.io e inserisci i segnalibri come card. I link vengono inviati solo quando li salvi. Riapri le note per aggiornare i pulsanti.",
+  "settings.raindropEnabledDesc": "Salva le card nel tuo account Raindrop.io e inserisci i segnalibri come card. I link vengono inviati solo quando li salvi.",
   "settings.raindropToken": "Token Raindrop",
   "settings.raindropTokenDesc": "In Raindrop apri Impostazioni > Integrazioni, crea un'app e copia il suo Test token. Resta nell'archivio segreti di Obsidian.",
   "settings.raindropCollection": "Raccolta per le card salvate",
@@ -358,6 +379,15 @@ var it = {
   "editor.fetching": "Recupero...",
   "editor.create": "Crea",
   "editor.invalidUrl": "Cards4Links: inserisci un link valido",
+  "command.clearCache": "Svuota la cache delle immagini",
+  "menu.refreshImage": "Aggiorna immagine",
+  "notice.refreshFailed": "Cards4Links: impossibile scaricare l'immagine",
+  "notice.cacheEmpty": "Cards4Links: la cache delle immagini \xE8 vuota",
+  "notice.clearFailed": "Cards4Links: impossibile svuotare tutta la cache",
+  "cache.clearConfirm": "Spostare nel cestino {count} immagini della cache? Le card le caricheranno di nuovo dal web.",
+  "cache.clearButton": "Svuota cache",
+  "editor.thumbnail": "Posizione immagine",
+  "editor.thumbnailDefault": "Come nelle impostazioni",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -507,10 +537,52 @@ function hashUrl(url) {
     return `${hex}.${extension(url)}`;
   });
 }
+var MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 function downloadImage(url) {
   return __async(this, null, function* () {
-    const res = yield (0, import_obsidian2.requestUrl)(url);
-    return res.arrayBuffer;
+    const { arrayBuffer, headers = {} } = yield (0, import_obsidian2.requestUrl)(url);
+    const typeHeader = Object.keys(headers).find((h) => h.toLowerCase() === "content-type");
+    const type = typeHeader ? headers[typeHeader] : "";
+    if (type && !/^(image\/|application\/octet-stream|binary\/)/i.test(type)) {
+      throw new Error(`not an image: ${type}`);
+    }
+    if (arrayBuffer.byteLength > MAX_IMAGE_BYTES) {
+      throw new Error(`image too large: ${arrayBuffer.byteLength} bytes`);
+    }
+    return arrayBuffer;
+  });
+}
+function splitPath(path) {
+  const slash = path.lastIndexOf("/");
+  return [path.slice(0, Math.max(slash, 0)), path.slice(slash + 1)];
+}
+function storeImage(app, url, path, refresh = false) {
+  return __async(this, null, function* () {
+    const [folder, filename] = splitPath(path);
+    const existing = app.vault.getAbstractFileByPath(path);
+    if (existing && !refresh) return;
+    const buffer = yield downloadImage(url);
+    if (existing instanceof import_obsidian2.TFile) {
+      yield app.vault.modifyBinary(existing, buffer);
+    } else {
+      if (folder) yield ensureFolder(app, folder);
+      yield app.vault.createBinary(path, buffer);
+    }
+    yield addToManifest(app, folder, {
+      filename,
+      originalUrl: url,
+      cachedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      size: buffer.byteLength
+    });
+  });
+}
+function refreshExpired(app, url, path, ttlDays) {
+  return __async(this, null, function* () {
+    if (ttlDays <= 0) return;
+    const [folder, filename] = splitPath(path);
+    const manifest = yield getManifest(app, folder);
+    const entry = manifest.files.find((f) => f.filename === filename);
+    if (entry && isExpired(entry, ttlDays)) yield storeImage(app, url, path, true);
   });
 }
 function getCacheFolderPath(noteFile, location, folderName) {
@@ -859,6 +931,15 @@ var DEFAULT_SETTINGS = {
   raindropCollection: { id: -1, title: "" },
   raindropTags: ""
 };
+var CARD_SETTINGS = [
+  "theme",
+  "thumbnailPosition",
+  "defaultView",
+  "enableWatched",
+  "cacheImages",
+  "cacheTTL",
+  "raindropEnabled"
+];
 var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -1167,6 +1248,7 @@ var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
         if (lang !== "auto" && lang !== "en" && lang !== "it") return;
         s.language = lang;
         this.plugin.setLanguage(lang);
+        this.plugin.refreshCards();
         return this.plugin.saveSettings().then(() => {
           this.update();
         });
@@ -1208,6 +1290,7 @@ var Cards4LinksSettingTab = class extends import_obsidian5.PluginSettingTab {
         s[key] = value;
     }
     void this.plugin.saveSettings();
+    if (CARD_SETTINGS.includes(key)) this.plugin.refreshCards();
     if (key === "hoverEnhance" || key === "raindropEnabled" || key === "cacheImages" || key === "cacheLocation") {
       this.refreshDomState();
     }
@@ -1265,16 +1348,16 @@ var MetadataParser = class {
   }
   getFavicon() {
     return __async(this, null, function* () {
-      var _a;
-      const href = (_a = this.htmlDoc.querySelector("link[rel='icon']")) == null ? void 0 : _a.getAttr("href");
+      var _a, _b, _c;
+      const href = (_c = (_a = this.htmlDoc.querySelector("link[rel~='icon' i][href]")) == null ? void 0 : _a.getAttr("href")) != null ? _c : (_b = this.htmlDoc.querySelector("link[rel^='apple-touch-icon' i][href]")) == null ? void 0 : _b.getAttr("href");
       if (href) return this.resolveUrlDual(href);
       return void 0;
     });
   }
   getImage() {
     return __async(this, null, function* () {
-      var _a;
-      const content = (_a = this.htmlDoc.querySelector("meta[property='og:image']")) == null ? void 0 : _a.getAttr("content");
+      var _a, _b;
+      const content = ((_a = this.htmlDoc.querySelector("meta[property='og:image'][content]")) == null ? void 0 : _a.getAttr("content")) || ((_b = this.htmlDoc.querySelector("meta[name='twitter:image'][content]")) == null ? void 0 : _b.getAttr("content"));
       if (content) return this.resolveUrlDual(content);
       return void 0;
     });
@@ -1316,6 +1399,31 @@ function isUrl(text) {
 }
 function isImage(text) {
   return imageRegex.test(text);
+}
+function parseUrl(url) {
+  try {
+    return new URL(url);
+  } catch (e) {
+    return null;
+  }
+}
+function isSafeLink(url) {
+  var _a, _b;
+  return !/^(javascript|data|vbscript|blob):$/.test((_b = (_a = parseUrl(url)) == null ? void 0 : _a.protocol) != null ? _b : "");
+}
+function mapLimit(items, limit, run) {
+  return __async(this, null, function* () {
+    const results = [];
+    let next = 0;
+    const worker = () => __async(null, null, function* () {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = yield run(items[index]);
+      }
+    });
+    yield Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+  });
 }
 function normalizeUrl(url) {
   return /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `https://${url}`;
@@ -1543,7 +1651,7 @@ function splitSections(source) {
 function joinSections(sections) {
   return sections.join("\n---\n");
 }
-var QUOTED_FIELDS = ["title", "description", "favicon", "image"];
+var QUOTED_FIELDS = ["title", "description", "favicon", "image", "imageLocal"];
 function setField(section, field, value) {
   const quoted = QUOTED_FIELDS.includes(field) ? JSON.stringify(value) : value;
   const newLines = value === "" ? [] : [`${field}: ${quoted}`];
@@ -1581,6 +1689,7 @@ function addMissingViews(source, defaultView) {
 }
 
 // src/card-generator.ts
+var MAX_PARALLEL_FETCHES = 5;
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 var CardGenerator = class {
   constructor(editor, defaultView = "card", cacheImages = false, cacheFolder = "cards4links-cache", cacheLocation = "vault-absolute", app, onCardsCreated) {
@@ -1651,8 +1760,10 @@ var CardGenerator = class {
   /** Fetches links as carousel sections, without touching the note. */
   fetchCards(links, sourceFile) {
     return __async(this, null, function* () {
-      const results = yield Promise.all(
-        links.map((link) => this.fetchMetadata(normalizeUrl(link.url)))
+      const results = yield mapLimit(
+        links,
+        MAX_PARALLEL_FETCHES,
+        (link) => this.fetchMetadata(normalizeUrl(link.url))
       );
       const metadataList = results.filter((r) => r !== void 0);
       if (this.cacheImages && this.app) {
@@ -1728,6 +1839,7 @@ var CardGenerator = class {
     if (md.image) lines.push(`image: ${md.image}`);
     if (md.imageLocal) lines.push(`imageLocal: ${JSON.stringify(md.imageLocal)}`);
     lines.push("watched: false", `view: ${view}`);
+    if (md.thumbnail) lines.push(`thumbnail: ${md.thumbnail}`);
     if (md.raindrop) lines.push(`raindrop: ${md.raindrop}`);
     return lines.join("\n");
   }
@@ -1749,31 +1861,16 @@ var CardGenerator = class {
   }
   cacheImage(metadata, sourceFile) {
     return __async(this, null, function* () {
+      if (!this.app || !metadata.image || !/^https?:/i.test(metadata.image)) return;
       try {
         const folder = getCacheFolderPath(
           sourceFile,
           this.cacheLocation,
           this.cacheFolder
         );
-        yield ensureFolder(this.app, folder);
-        const filename = yield hashUrl(metadata.image);
-        const existing = this.app.vault.getAbstractFileByPath(
-          `${folder}/${filename}`
-        );
-        if (!existing) {
-          const buffer = yield downloadImage(metadata.image);
-          yield this.app.vault.createBinary(`${folder}/${filename}`, buffer);
-        }
-        const file = this.app.vault.getAbstractFileByPath(
-          `${folder}/${filename}`
-        );
-        yield addToManifest(this.app, folder, {
-          filename,
-          originalUrl: metadata.image,
-          cachedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          size: file && file instanceof import_obsidian6.TFile ? file.stat.size : 0
-        });
-        metadata.imageLocal = `${folder}/${filename}`;
+        const path = `${folder}/${yield hashUrl(metadata.image)}`;
+        yield storeImage(this.app, metadata.image, path);
+        metadata.imageLocal = path;
       } catch (e) {
         console.error("Cards4Links: failed to cache image", e);
       }
@@ -1794,11 +1891,12 @@ var import_obsidian7 = require("obsidian");
 
 // src/card-view.ts
 function hostOf(url) {
-  try {
-    return new URL(url).hostname;
-  } catch (e) {
-    return "";
-  }
+  var _a, _b;
+  return (_b = (_a = parseUrl(url)) == null ? void 0 : _a.hostname) != null ? _b : "";
+}
+function isOddShape({ naturalWidth, naturalHeight }) {
+  const ratio = naturalWidth / naturalHeight;
+  return ratio < 1.3 || ratio > 2.8;
 }
 function drawCard(parent, data, look, localImage) {
   const container = parent.createDiv({
@@ -1815,7 +1913,7 @@ function drawCard(parent, data, look, localImage) {
   main.createEl("a", {
     cls: "cards4links-title-text",
     text: String(data.title),
-    attr: { href: data.url }
+    attr: isSafeLink(String(data.url)) ? { href: String(data.url) } : {}
   });
   if (data.description) {
     main.createDiv({
@@ -1848,6 +1946,9 @@ function drawCard(parent, data, look, localImage) {
       cls: "cards4links-thumbnail",
       attr: { src, alt: "", draggable: "false" }
     });
+    img.addEventListener("load", () => {
+      if (isOddShape(img)) container.dataset.fit = "contain";
+    });
     img.addEventListener("error", () => {
       img.remove();
       showNext();
@@ -1868,14 +1969,11 @@ var CardEditModal = class extends import_obsidian7.Modal {
     this.faviconUrl = this.card.url;
   }
   onOpen() {
+    var _a;
     const { contentEl, options } = this;
     contentEl.addClass("cards4links-modal");
     contentEl.createEl("h2", {
       text: t(options.isNew ? "editor.createTitle" : "editor.editTitle")
-    });
-    this.previewEl = contentEl.createDiv({
-      cls: "cards4links-preview",
-      attr: { inert: "" }
     });
     const urlSetting = this.addField(contentEl, "url", t("editor.url"));
     urlSetting.addButton((btn) => {
@@ -1885,6 +1983,10 @@ var CardEditModal = class extends import_obsidian7.Modal {
       btn.onClick(() => {
         void this.fetchDetails(true);
       });
+    });
+    this.previewEl = contentEl.createDiv({
+      cls: "cards4links-preview",
+      attr: { inert: "" }
     });
     this.addField(contentEl, "title", t("editor.title"), t("editor.titleDesc"));
     this.addField(contentEl, "description", t("modal.description"));
@@ -1898,6 +2000,17 @@ var CardEditModal = class extends import_obsidian7.Modal {
         dropdown.onChange((view) => {
           if (!isCardView(view)) return;
           this.look.view = view;
+          this.drawPreview();
+        });
+      });
+      new import_obsidian7.Setting(contentEl).setName(t("editor.thumbnail")).addDropdown((dropdown) => {
+        dropdown.addOption("", t("editor.thumbnailDefault"));
+        for (const position of ["right", "left", "none"]) {
+          dropdown.addOption(position, t(`settings.thumbnail.${position}`));
+        }
+        dropdown.setValue(this.card.thumbnail);
+        dropdown.onChange((position) => {
+          this.card.thumbnail = isThumbnailPosition(position) ? position : "";
           this.drawPreview();
         });
       });
@@ -1916,7 +2029,9 @@ var CardEditModal = class extends import_obsidian7.Modal {
       });
     });
     this.drawPreview();
-    if (options.isNew && this.card.url) void this.fetchDetails(true);
+    if (!options.isNew) return;
+    if (this.card.url) void this.fetchDetails(true);
+    else (_a = this.inputs.get("url")) == null ? void 0 : _a.inputEl.focus();
   }
   addField(parent, field, name, desc) {
     const setting = new import_obsidian7.Setting(parent).setName(name);
@@ -1935,7 +2050,20 @@ var CardEditModal = class extends import_obsidian7.Modal {
         setup(area);
       });
     } else {
-      setting.addText(setup);
+      setting.addText((text) => {
+        const { inputEl } = text;
+        if (field !== "title") {
+          inputEl.setAttribute("inputmode", "url");
+          inputEl.setAttribute("autocapitalize", "off");
+          inputEl.setAttribute("spellcheck", "false");
+        }
+        inputEl.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          void (field === "url" ? this.fetchDetails(true) : this.submit());
+        });
+        setup(text);
+      });
     }
     return setting;
   }
@@ -1952,7 +2080,9 @@ var CardEditModal = class extends import_obsidian7.Modal {
         favicon: this.currentFavicon(),
         host: hostOf(normalizeUrl(url))
       },
-      this.look
+      __spreadProps(__spreadValues({}, this.look), {
+        thumbnail: this.card.thumbnail || this.options.defaultThumbnail
+      })
     );
   }
   currentFavicon() {
@@ -1961,7 +2091,8 @@ var CardEditModal = class extends import_obsidian7.Modal {
   /** Normalized address, or null after telling what is wrong. */
   readUrl() {
     const url = normalizeUrl(this.card.url);
-    const isValid = this.card.url !== "" && !/\s/.test(url) && URL.canParse(url) && !/^javascript:/i.test(url);
+    const parsed = this.card.url && !/\s/.test(url) ? parseUrl(url) : null;
+    const isValid = parsed !== null && isSafeLink(url);
     if (isValid) return url;
     new import_obsidian7.Notice(t("editor.invalidUrl"));
     return null;
@@ -2020,11 +2151,156 @@ var CardEditModal = class extends import_obsidian7.Modal {
 };
 
 // src/card-processor.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
+
+// src/carousel.ts
+var import_obsidian8 = require("obsidian");
+var SETTLE_MS = 80;
+var MAX_DOTS = 7;
+function drawCarousel(parent, total, theme, firstSlide, drawSlide) {
+  const root = parent.createDiv({
+    cls: "cards4links-carousel",
+    attr: {
+      role: "region",
+      "aria-label": t("aria.carousel"),
+      "aria-roledescription": t("aria.carouselRoledescription"),
+      "data-theme": theme
+    }
+  });
+  const viewport = root.createDiv({
+    cls: "cards4links-carousel-viewport",
+    // Obsidian mobile would take a swipe as "open the sidebar"
+    attr: { tabindex: "0", "data-ignore-swipe": "true" }
+  });
+  const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
+  const slides = [];
+  for (let i = 0; i < total; i++) {
+    const slide = track.createDiv({
+      cls: "cards4links-carousel-slide",
+      attr: {
+        role: "group",
+        "aria-roledescription": t("aria.slideRoledescription"),
+        "aria-label": t("aria.slideOf", { current: i + 1, total })
+      }
+    });
+    drawSlide(slide, i);
+    slides.push(slide);
+  }
+  const nav = root.createDiv({ cls: "cards4links-carousel-nav" });
+  nav.addEventListener("mousedown", (e) => e.preventDefault());
+  const addArrow = (cls, icon, label, step) => {
+    const button = nav.createEl("button", {
+      cls: `${cls} clickable-icon`,
+      attr: { "aria-label": label }
+    });
+    (0, import_obsidian8.setIcon)(button, icon);
+    button.addEventListener("click", () => goTo(target + step));
+    return button;
+  };
+  const prev = addArrow("cards4links-carousel-prev", "chevron-left", t("aria.previousSlide"), -1);
+  const position = nav.createDiv({ cls: "cards4links-carousel-position" });
+  const next = addArrow("cards4links-carousel-next", "chevron-right", t("aria.nextSlide"), 1);
+  let target = 0;
+  let timer = 0;
+  let placed = false;
+  const getStops = () => {
+    const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const stops = [];
+    for (const slide of slides) {
+      const left = Math.min(slide.offsetLeft, max);
+      if (stops.length === 0 || left - stops[stops.length - 1] > 1) stops.push(left);
+    }
+    return stops;
+  };
+  const nearest = (offsets) => offsets.reduce(
+    (best, left, i) => Math.abs(left - viewport.scrollLeft) < Math.abs(offsets[best] - viewport.scrollLeft) ? i : best,
+    0
+  );
+  const scrollTo = (left, isSmooth) => {
+    var _a;
+    const calm = (_a = window.matchMedia) == null ? void 0 : _a.call(window, "(prefers-reduced-motion: reduce)").matches;
+    viewport.scrollTo({ left, behavior: isSmooth && !calm ? "smooth" : "instant" });
+  };
+  const goTo = (stop) => {
+    const stops = getStops();
+    target = Math.max(0, Math.min(stop, stops.length - 1));
+    scrollTo(stops[target], true);
+    show(target, stops.length);
+  };
+  const show = (active, count2) => {
+    nav.toggleAttribute("hidden", count2 < 2);
+    prev.toggleAttribute("disabled", active === 0);
+    next.toggleAttribute("disabled", active >= count2 - 1);
+    if (count2 > MAX_DOTS) {
+      const visible = Math.max(1, total - count2 + 1);
+      const first = Math.min(active + 1, total);
+      const last = Math.min(active + visible, total);
+      position.empty();
+      position.createSpan({
+        cls: "cards4links-carousel-counter",
+        text: `${first === last ? first : `${first}\u2013${last}`} / ${total}`
+      });
+      return;
+    }
+    if (position.querySelectorAll("button").length !== count2) {
+      position.empty();
+      for (let i = 0; i < count2; i++) {
+        position.createEl("button", {
+          cls: "cards4links-carousel-dot",
+          attr: { "aria-label": t("aria.goToSlide", { index: i + 1 }) }
+        }).addEventListener("click", () => goTo(i));
+      }
+    }
+    position.querySelectorAll("button").forEach((dot, i) => {
+      dot.classList.toggle("cards4links-carousel-dot-active", i === active);
+      if (i === active) dot.setAttribute("aria-current", "true");
+      else dot.removeAttribute("aria-current");
+    });
+  };
+  const refresh = () => {
+    if (!placed && viewport.clientWidth > 0) {
+      placed = true;
+      const slide = slides[Math.min(firstSlide, total - 1)];
+      if (firstSlide > 0) scrollTo(slide.offsetLeft, false);
+    }
+    const stops = getStops();
+    target = nearest(stops);
+    show(target, stops.length);
+  };
+  viewport.addEventListener(
+    "scroll",
+    () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(refresh, SETTLE_MS);
+    },
+    { passive: true }
+  );
+  viewport.addEventListener("keydown", (e) => {
+    const moves = {
+      ArrowLeft: target - 1,
+      ArrowRight: target + 1,
+      Home: 0,
+      End: total - 1
+    };
+    if (!(e.key in moves) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    goTo(moves[e.key]);
+  });
+  const observer = new ResizeObserver(refresh);
+  observer.observe(viewport);
+  return {
+    current: () => placed ? nearest(slides.map((s) => s.offsetLeft)) : firstSlide,
+    destroy: () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    }
+  };
+}
 
 // src/add-links-modal.ts
-var import_obsidian8 = require("obsidian");
-var AddLinksModal = class extends import_obsidian8.Modal {
+var import_obsidian9 = require("obsidian");
+var AddLinksModal = class extends import_obsidian9.Modal {
   constructor(app, addLinks) {
     super(app);
     this.addLinks = addLinks;
@@ -2033,12 +2309,12 @@ var AddLinksModal = class extends import_obsidian8.Modal {
     const { contentEl } = this;
     contentEl.addClass("cards4links-modal");
     contentEl.createEl("h2", { text: t("modal.addLinksTitle") });
-    new import_obsidian8.Setting(contentEl).setName(t("modal.links")).setDesc(t("modal.linksDesc")).addTextArea((text) => {
+    new import_obsidian9.Setting(contentEl).setName(t("modal.links")).setDesc(t("modal.linksDesc")).addTextArea((text) => {
       this.input = text;
       text.inputEl.rows = 4;
       text.inputEl.focus();
     });
-    new import_obsidian8.Setting(contentEl).addButton((btn) => {
+    new import_obsidian9.Setting(contentEl).addButton((btn) => {
       this.addButton = btn;
       btn.setButtonText(t("ui.add"));
       btn.setCta();
@@ -2056,7 +2332,7 @@ var AddLinksModal = class extends import_obsidian8.Modal {
     return __async(this, null, function* () {
       const links = findLinks(this.input.getValue());
       if (links.length === 0) {
-        new import_obsidian8.Notice(t("notice.noLinks"));
+        new import_obsidian9.Notice(t("notice.noLinks"));
         return;
       }
       this.addButton.setDisabled(true).setButtonText(t("ui.adding"));
@@ -2065,7 +2341,7 @@ var AddLinksModal = class extends import_obsidian8.Modal {
         remaining = yield this.addLinks(links);
       } catch (e) {
         console.error("Cards4Links: failed to add links", e);
-        new import_obsidian8.Notice(t("notice.errorUpdatingCard"));
+        new import_obsidian9.Notice(t("notice.errorUpdatingCard"));
       }
       if (remaining.length === 0) {
         this.close();
@@ -2096,12 +2372,6 @@ function detectContentType(host) {
 }
 var REDRAW_WINDOW_MS = 2e3;
 var lastEdit = null;
-function slideStep(viewport) {
-  const [first, second] = Array.from(
-    viewport.querySelectorAll(".cards4links-carousel-slide")
-  );
-  return second ? second.offsetLeft - first.offsetLeft : 0;
-}
 var VIEW_ICONS = {
   card: "layout-list",
   cover: "image",
@@ -2139,7 +2409,8 @@ var CardProcessor = class {
     this.services = services;
     this.source = "";
     this.sections = [];
-    this.viewport = null;
+    this.el = null;
+    this.carousel = null;
     this.getSection = () => null;
     this.options = __spreadValues(__spreadValues({}, DEFAULT_OPTIONS), options);
   }
@@ -2147,6 +2418,10 @@ var CardProcessor = class {
     if (getSection) this.getSection = getSection;
     this.source = source;
     this.sections = splitSections(source);
+    this.el = el;
+    this.draw(el);
+  }
+  draw(el) {
     if (this.sections.length <= 1) {
       this.renderSection(el, 0, null);
     } else if (groupView(this.sections) === "grid") {
@@ -2164,71 +2439,33 @@ var CardProcessor = class {
     }
   }
   renderCarousel(el) {
-    const total = this.sections.length;
-    const carousel = el.createDiv({
-      cls: "cards4links-carousel",
-      attr: {
-        role: "region",
-        "aria-label": t("aria.carousel"),
-        "aria-roledescription": t("aria.carouselRoledescription"),
-        "data-theme": this.options.theme
-      }
-    });
-    const viewport = carousel.createDiv({
-      cls: "cards4links-carousel-viewport",
-      attr: { "aria-live": "off", tabindex: "0" }
-    });
-    this.viewport = viewport;
-    const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
-    for (let i = 0; i < total; i++) {
-      const slide = track.createDiv({
-        cls: "cards4links-carousel-slide",
-        attr: {
-          role: "group",
-          "aria-roledescription": t("aria.slideRoledescription"),
-          "aria-label": t("aria.slideOf", { current: i + 1, total })
-        }
-      });
-      this.renderSection(slide, i, "carousel");
-    }
-    const dots = carousel.createDiv({
-      cls: "cards4links-carousel-dots",
-      attr: { role: "tablist", "aria-label": t("aria.slideNavigation") }
-    });
-    for (let i = 0; i < total; i++) {
-      const dot = dots.createEl("button", {
-        cls: "cards4links-carousel-dot",
-        attr: {
-          role: "tab",
-          "aria-selected": i === 0 ? "true" : "false",
-          "aria-label": t("aria.goToSlide", { index: i + 1 }),
-          "data-index": String(i)
-        }
-      });
-      dot.classList.toggle("cards4links-carousel-dot-active", i === 0);
-    }
-    const prevBtn = carousel.createEl("button", {
-      cls: "cards4links-carousel-prev",
-      attr: { "aria-label": t("aria.previousSlide"), disabled: "" }
-    });
-    (0, import_obsidian9.setIcon)(prevBtn, "chevron-left");
-    const nextBtn = carousel.createEl("button", {
-      cls: "cards4links-carousel-next",
-      attr: { "aria-label": t("aria.nextSlide") }
-    });
-    (0, import_obsidian9.setIcon)(nextBtn, "chevron-right");
-    this.setupCarouselNav(viewport, dots, prevBtn, nextBtn);
-    this.restoreSlide(viewport, track);
+    const isRedrawn = lastEdit !== null && Date.now() - lastEdit.time < REDRAW_WINDOW_MS && isSameSource(lastEdit.source, this.source);
+    this.carousel = drawCarousel(
+      el,
+      this.sections.length,
+      this.options.theme,
+      isRedrawn && lastEdit ? lastEdit.slide : 0,
+      (slide, i) => this.renderSection(slide, i, "carousel")
+    );
   }
-  restoreSlide(viewport, track) {
-    if (!lastEdit || Date.now() - lastEdit.time > REDRAW_WINDOW_MS || !isSameSource(lastEdit.source, this.source)) {
-      return;
-    }
-    const index = Math.min(lastEdit.slide, track.children.length - 1);
-    window.requestAnimationFrame(() => {
-      const slide = track.children[index];
-      viewport.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
-    });
+  /** Draws the block again, with new options when given. */
+  redraw(options, services) {
+    if (!this.el) return;
+    if (options) this.options = __spreadValues(__spreadValues({}, DEFAULT_OPTIONS), options);
+    if (services) this.services = services;
+    this.rememberSlide(this.source);
+    this.destroy();
+    this.el.empty();
+    this.draw(this.el);
+  }
+  /** To call when the block leaves the page. */
+  destroy() {
+    var _a;
+    (_a = this.carousel) == null ? void 0 : _a.destroy();
+    this.carousel = null;
+  }
+  rememberSlide(source, slide = ((_a) => (_a = this.carousel) == null ? void 0 : _a.current())()) {
+    if (slide !== void 0) lastEdit = { source, slide, time: Date.now() };
   }
   parseYaml(source) {
     var _a;
@@ -2241,7 +2478,7 @@ var CardProcessor = class {
       })
     ).join("\n");
     try {
-      yaml = (0, import_obsidian9.parseYaml)(normalized);
+      yaml = (0, import_obsidian10.parseYaml)(normalized);
     } catch (error) {
       console.error("Cards4Links YAML parse error:", error);
       throw new YamlParseError(t("error.yamlParse"));
@@ -2260,7 +2497,8 @@ var CardProcessor = class {
       watched: yaml.watched === true,
       view: (_a = yaml.view) != null ? _a : "card",
       contentType: detectContentType(yaml.host),
-      raindrop: yaml.raindrop
+      raindrop: yaml.raindrop,
+      thumbnail: yaml.thumbnail && isThumbnailPosition(yaml.thumbnail) ? yaml.thumbnail : void 0
     };
   }
   renderCard(parent, data, index, group) {
@@ -2268,11 +2506,18 @@ var CardProcessor = class {
     const localImage = data.imageLocal && cacheImages ? resolveResourceUrl(this.app, data.imageLocal) : null;
     const look = {
       view: group != null ? group : isSingleView(data.view) ? data.view : "card",
-      thumbnail: thumbnailPosition,
+      thumbnail: !group && data.thumbnail || thumbnailPosition,
       theme
     };
     const { container, footer } = drawCard(parent, data, look, localImage);
-    if (localImage) void this.checkTtl(data);
+    if (localImage && data.imageLocal && data.image) {
+      refreshExpired(
+        this.app,
+        data.image,
+        (0, import_obsidian10.normalizePath)(data.imageLocal),
+        this.options.cacheTTL
+      ).catch((e) => console.error("Cards4Links: TTL refresh failed", e));
+    }
     const actions = footer.createDiv({ cls: "cards4links-actions" });
     actions.addEventListener("mousedown", (e) => e.preventDefault());
     if (enableWatched) this.addWatchToggle(actions, container, data, index);
@@ -2299,7 +2544,7 @@ var CardProcessor = class {
       cls: `${cls} clickable-icon`,
       attr: { "aria-label": label }
     });
-    (0, import_obsidian9.setIcon)(button, icon);
+    (0, import_obsidian10.setIcon)(button, icon);
     button.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -2316,7 +2561,7 @@ var CardProcessor = class {
       show(watched);
     });
     const show = (watched) => {
-      (0, import_obsidian9.setIcon)(button, watched ? "circle-check" : "circle");
+      (0, import_obsidian10.setIcon)(button, watched ? "circle-check" : "circle");
       button.setAttribute(
         "aria-label",
         watched ? t("aria.markUnread") : t("aria.markAs", { label })
@@ -2327,7 +2572,7 @@ var CardProcessor = class {
   openMenu(button, data, index, look) {
     const { services } = this;
     const isGroup = this.sections.length > 1;
-    const menu = new import_obsidian9.Menu();
+    const menu = new import_obsidian10.Menu();
     const add = (title, icon, onClick) => {
       menu.addItem((item) => item.setTitle(title).setIcon(icon).onClick(onClick));
     };
@@ -2341,8 +2586,15 @@ var CardProcessor = class {
     menu.addSeparator();
     add(t("menu.copyUrl"), "copy", () => {
       void navigator.clipboard.writeText(data.url);
-      new import_obsidian9.Notice(t("notice.urlCopied"));
+      new import_obsidian10.Notice(t("notice.urlCopied"));
     });
+    if (services && this.options.cacheImages && data.image) {
+      add(
+        t("menu.refreshImage"),
+        "refresh-cw",
+        () => void this.refreshImage(services, data, index)
+      );
+    }
     if (services == null ? void 0 : services.saveToRaindrop) {
       const saved = Boolean(data.raindrop);
       add(
@@ -2369,21 +2621,30 @@ var CardProcessor = class {
       button.ownerDocument
     );
   }
+  /** Downloads the image again and shows it. */
+  refreshImage(services, data, index) {
+    return __async(this, null, function* () {
+      const path = yield services.refreshImage(data);
+      if (path === null) return;
+      if (path === data.imageLocal) this.redraw();
+      else this.updateCardBlock(index, "imageLocal", path);
+    });
+  }
   saveToRaindrop(services, data, index) {
     return __async(this, null, function* () {
       var _a;
       if (data.raindrop) {
-        new import_obsidian9.Notice(t("raindrop.alreadySaved"));
+        new import_obsidian10.Notice(t("raindrop.alreadySaved"));
         return;
       }
       const id = yield (_a = services.saveToRaindrop) == null ? void 0 : _a.call(services, data);
       if (id && this.updateCardBlock(index, "raindrop", id)) {
-        new import_obsidian9.Notice(t("raindrop.saved", { count: 1 }));
+        new import_obsidian10.Notice(t("raindrop.saved", { count: 1 }));
       }
     });
   }
   openEditor(data, index, look, isGroup) {
-    var _a, _b;
+    var _a, _b, _c;
     const { services } = this;
     if (!services) return;
     const card = {
@@ -2391,20 +2652,22 @@ var CardProcessor = class {
       title: String(data.title),
       description: String((_a = data.description) != null ? _a : ""),
       image: String((_b = data.image) != null ? _b : ""),
-      favicon: data.favicon
+      favicon: data.favicon,
+      thumbnail: (_c = data.thumbnail) != null ? _c : ""
     };
     new CardEditModal(this.app, {
       isNew: false,
       card,
       look,
+      defaultThumbnail: this.options.thumbnailPosition,
       canChooseView: !isGroup,
       fetch: (url) => services.fetchMetadata(url),
       save: (draft, view) => __async(this, null, function* () {
-        var _a2, _b2, _c;
+        var _a2, _b2, _c2;
         let section = this.sections[index];
-        for (const field of ["url", "title", "description", "image", "favicon"]) {
+        for (const field of ["url", "title", "description", "image", "favicon", "thumbnail"]) {
           if (((_a2 = draft[field]) != null ? _a2 : "") !== ((_b2 = card[field]) != null ? _b2 : "")) {
-            section = setField(section, field, (_c = draft[field]) != null ? _c : "");
+            section = setField(section, field, (_c2 = draft[field]) != null ? _c2 : "");
           }
         }
         if (draft.url !== card.url) {
@@ -2422,45 +2685,13 @@ var CardProcessor = class {
     return __async(this, null, function* () {
       const { sections, failed } = yield services.fetch(links);
       if (sections.length > 0) {
-        if (!this.writeSections(appendSections(this.sections, sections))) return links;
+        if (!this.writeSections(appendSections(this.sections, sections), this.sections.length)) return links;
         services.onCreated(sections.length);
       }
       if (failed.length > 0) {
-        new import_obsidian9.Notice(t("notice.linksNotAdded", { count: failed.length }));
+        new import_obsidian10.Notice(t("notice.linksNotAdded", { count: failed.length }));
       }
       return failed;
-    });
-  }
-  checkTtl(data) {
-    return __async(this, null, function* () {
-      if (!data.imageLocal || this.options.cacheTTL <= 0 || !data.image) return;
-      const imagePath = (0, import_obsidian9.normalizePath)(data.imageLocal);
-      const slash = imagePath.lastIndexOf("/");
-      const folder = imagePath.slice(0, Math.max(slash, 0));
-      const filename = imagePath.slice(slash + 1);
-      const manifest = yield getManifest(this.app, folder);
-      const entry = manifest.files.find((f) => f.filename === filename);
-      if (!entry) return;
-      if (!isExpired(entry, this.options.cacheTTL)) return;
-      try {
-        const buffer = yield downloadImage(data.image);
-        const file = this.app.vault.getAbstractFileByPath(imagePath);
-        if (file instanceof import_obsidian9.TFile) {
-          yield this.app.vault.modifyBinary(file, buffer);
-        } else {
-          yield ensureFolder(this.app, folder);
-          yield this.app.vault.createBinary(imagePath, buffer);
-        }
-        const tf = this.app.vault.getAbstractFileByPath(imagePath);
-        yield addToManifest(this.app, folder, {
-          filename,
-          originalUrl: data.image,
-          cachedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          size: tf instanceof import_obsidian9.TFile ? tf.stat.size : 0
-        });
-      } catch (e) {
-        console.error("Cards4Links: TTL refresh failed", e);
-      }
     });
   }
   updateCardBlock(index, field, value) {
@@ -2469,22 +2700,19 @@ var CardProcessor = class {
   writeSection(index, section) {
     return this.writeSections(this.sections.map((s, i) => i === index ? section : s));
   }
-  writeSections(newSections) {
+  /** `slide` is the one to show afterwards, by default the current one. */
+  writeSections(newSections, slide) {
     const newSource = joinSections(newSections);
-    const viewport = this.viewport;
-    if (viewport) {
-      const slide = Math.round(viewport.scrollLeft / (slideStep(viewport) || 1));
-      lastEdit = { source: newSource, slide, time: Date.now() };
-    }
+    this.rememberSlide(newSource, slide);
     if (!this.replaceBlock(this.source, newSource)) return false;
     this.sections = newSections;
     this.source = newSource;
     return true;
   }
   replaceBlock(oldSource, newSource) {
-    const markdownView = this.app.workspace.getActiveViewOfType(import_obsidian9.MarkdownView);
+    const markdownView = this.app.workspace.getActiveViewOfType(import_obsidian10.MarkdownView);
     if (!markdownView) {
-      new import_obsidian9.Notice(t("notice.cannotEditReading"));
+      new import_obsidian10.Notice(t("notice.cannotEditReading"));
       return false;
     }
     const editor = markdownView.editor;
@@ -2492,7 +2720,7 @@ var CardProcessor = class {
     const text = editor.getValue();
     const block = findRenderedBlock(text, oldSource, this.getSection());
     if (!block) {
-      new import_obsidian9.Notice(t("notice.errorUpdatingCard"));
+      new import_obsidian10.Notice(t("notice.errorUpdatingCard"));
       return false;
     }
     try {
@@ -2505,7 +2733,7 @@ var CardProcessor = class {
       ]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
-      new import_obsidian9.Notice(t("notice.errorUpdatingCard"));
+      new import_obsidian10.Notice(t("notice.errorUpdatingCard"));
       return false;
     }
     return true;
@@ -2515,68 +2743,10 @@ var CardProcessor = class {
     container.setText(t("error.cardlink", { message: error.message }));
     return container;
   }
-  setupCarouselNav(viewport, dotsContainer, prevBtn, nextBtn) {
-    const slides = Array.from(viewport.querySelectorAll(".cards4links-carousel-slide"));
-    const dots = Array.from(dotsContainer.querySelectorAll(".cards4links-carousel-dot"));
-    if (slides.length === 0) return;
-    const updateNav = () => {
-      const scrollLeft = viewport.scrollLeft;
-      const maxScroll = viewport.scrollWidth - viewport.clientWidth;
-      const atStart = scrollLeft <= 1;
-      const atEnd = scrollLeft >= maxScroll - 1;
-      prevBtn.toggleAttribute("disabled", atStart);
-      nextBtn.toggleAttribute("disabled", atEnd);
-      let closestIdx = 0;
-      let closestDist = Infinity;
-      slides.forEach((slide, i) => {
-        const dist = Math.abs(slide.offsetLeft - scrollLeft);
-        if (dist < closestDist) {
-          closestDist = dist;
-          closestIdx = i;
-        }
-      });
-      dots.forEach((dot, i) => {
-        const isActive = i === closestIdx;
-        dot.classList.toggle("cards4links-carousel-dot-active", isActive);
-        dot.setAttribute("aria-selected", isActive ? "true" : "false");
-      });
-    };
-    let scrollTimer = 0;
-    viewport.addEventListener("scroll", () => {
-      window.clearTimeout(scrollTimer);
-      scrollTimer = window.setTimeout(updateNav, 60);
-    });
-    prevBtn.addEventListener("click", () => {
-      void viewport.scrollBy({ left: -slideStep(viewport), behavior: "smooth" });
-    });
-    nextBtn.addEventListener("click", () => {
-      void viewport.scrollBy({ left: slideStep(viewport), behavior: "smooth" });
-    });
-    dotsContainer.addEventListener("click", (e) => {
-      var _a;
-      const dot = e.target.closest(".cards4links-carousel-dot");
-      if (!dot) return;
-      const idx = parseInt((_a = dot.dataset.index) != null ? _a : "0", 10);
-      const target = slides[idx];
-      if (target) {
-        viewport.scrollTo({ left: target.offsetLeft, behavior: "smooth" });
-      }
-    });
-    viewport.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        void viewport.scrollBy({ left: -slideStep(viewport), behavior: "smooth" });
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        void viewport.scrollBy({ left: slideStep(viewport), behavior: "smooth" });
-      }
-    });
-    window.requestAnimationFrame(() => updateNav());
-  }
 };
 
 // src/raindrop.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 var API = "https://api.raindrop.io/rest/v1";
 var PAGE_SIZE = 25;
 var RaindropError = class extends Error {
@@ -2682,7 +2852,7 @@ var RaindropClient = class {
     return __async(this, null, function* () {
       let response;
       try {
-        response = yield (0, import_obsidian10.requestUrl)({
+        response = yield (0, import_obsidian11.requestUrl)({
           url: API + path,
           method,
           headers: { Authorization: `Bearer ${this.token}` },
@@ -2707,9 +2877,9 @@ var RaindropClient = class {
 };
 
 // src/raindrop-search-modal.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 var SEARCH_DELAY_MS = 350;
-var RaindropSearchModal = class extends import_obsidian11.Modal {
+var RaindropSearchModal = class extends import_obsidian12.Modal {
   constructor(app, actions) {
     super(app);
     this.actions = actions;
@@ -2746,7 +2916,7 @@ var RaindropSearchModal = class extends import_obsidian11.Modal {
       cls: "cards4links-raindrop-status",
       attr: { role: "status" }
     });
-    new import_obsidian11.Setting(contentEl).addButton((btn) => {
+    new import_obsidian12.Setting(contentEl).addButton((btn) => {
       this.moreButton = btn;
       btn.setButtonText(t("raindrop.loadMore")).setDisabled(true);
       btn.onClick(() => {
@@ -2822,7 +2992,7 @@ var RaindropSearchModal = class extends import_obsidian11.Modal {
 
 // src/hover-enhance.ts
 var import_view = require("@codemirror/view");
-var import_obsidian12 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 var SHOW_DELAY_MS = 150;
 var HIDE_DELAY_MS = 150;
 var POPOVER_MARGIN = 16;
@@ -3006,7 +3176,7 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         const button = popover.createEl("button", {
           cls: "cards4links-hover-convert"
         });
-        (0, import_obsidian12.setIcon)(button, "wand-2");
+        (0, import_obsidian13.setIcon)(button, "wand-2");
         button.createSpan({ text: t("hover.convertButton") });
         button.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -3131,7 +3301,7 @@ var CARD_MILESTONES = [
 ];
 function readUnsavedCard(section) {
   try {
-    const yaml = (0, import_obsidian13.parseYaml)(section);
+    const yaml = (0, import_obsidian14.parseYaml)(section);
     if (!(yaml == null ? void 0 : yaml.url) || !yaml.title || yaml.raindrop) return null;
     const { url, title, description, image } = yaml;
     return { url, title, description, image };
@@ -3139,9 +3309,11 @@ function readUnsavedCard(section) {
     return null;
   }
 }
-var Cards4Links = class extends import_obsidian13.Plugin {
+var Cards4Links = class extends import_obsidian14.Plugin {
   constructor() {
     super(...arguments);
+    /** Redraws the blocks on screen, one function each. */
+    this.openCards = /* @__PURE__ */ new Set();
     this.onPaste = (evt, editor) => __async(this, null, function* () {
       if (!this.settings.enhanceDefaultPaste) return;
       if (!navigator.onLine) return;
@@ -3208,33 +3380,23 @@ var Cards4Links = class extends import_obsidian13.Plugin {
       );
       if (!this.settings.welcomeShown) {
         window.setTimeout(() => {
-          new import_obsidian13.Notice(t("notice.welcome"));
+          new import_obsidian14.Notice(t("notice.welcome"));
           this.settings.welcomeShown = true;
           void this.saveSettings();
         }, WELCOME_DELAY_MS);
       }
       this.registerMarkdownCodeBlockProcessor("cardlink", (source, el, ctx) => {
-        const processor = new CardProcessor(
-          this.app,
-          this.settings,
-          {
-            fetch: (links) => __async(this, null, function* () {
-              const editor = this.getEditor();
-              if (!editor) return { sections: [], failed: links };
-              return this.makeGenerator(editor).fetchCards(
-                links,
-                this.app.workspace.getActiveFile()
-              );
-            }),
-            fetchMetadata: (url) => __async(this, null, function* () {
-              const editor = this.getEditor();
-              return editor && this.makeGenerator(editor).fetchMetadata(url);
-            }),
-            onCreated: (count2) => this.onCardsCreated(count2),
-            saveToRaindrop: this.settings.raindropEnabled ? (card) => this.saveToRaindrop(card) : void 0
-          }
-        );
+        const makeServices = () => this.makeCardServices(ctx.sourcePath);
+        const processor = new CardProcessor(this.app, this.settings, makeServices());
         processor.run(source, el, () => ctx.getSectionInfo(el));
+        const redraw = () => processor.redraw(this.settings, makeServices());
+        const child = new import_obsidian14.MarkdownRenderChild(el);
+        child.register(() => {
+          processor.destroy();
+          this.openCards.delete(redraw);
+        });
+        this.openCards.add(redraw);
+        ctx.addChild(child);
       });
       this.registerEvent(
         this.app.workspace.on("editor-paste", this.onPaste)
@@ -3243,6 +3405,84 @@ var Cards4Links = class extends import_obsidian13.Plugin {
         this.app.workspace.on("editor-menu", this.onEditorMenu)
       );
       this.addSettingTab(new Cards4LinksSettingTab(this.app, this));
+    });
+  }
+  /** Shows the current settings in the cards already on screen. */
+  refreshCards() {
+    for (const redraw of this.openCards) redraw();
+  }
+  makeCardServices(sourcePath) {
+    return {
+      fetch: (links) => __async(this, null, function* () {
+        const editor = this.getEditor();
+        if (!editor) return { sections: [], failed: links };
+        return this.makeGenerator(editor).fetchCards(links, this.getFile(sourcePath));
+      }),
+      fetchMetadata: (url) => __async(this, null, function* () {
+        const editor = this.getEditor();
+        return editor && this.makeGenerator(editor).fetchMetadata(url);
+      }),
+      onCreated: (count2) => this.onCardsCreated(count2),
+      refreshImage: (card) => this.refreshImage(card, this.getFile(sourcePath)),
+      saveToRaindrop: this.settings.raindropEnabled ? (card) => this.saveToRaindrop(card) : void 0
+    };
+  }
+  getFile(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    return file instanceof import_obsidian14.TFile ? file : null;
+  }
+  refreshImage(card, note) {
+    return __async(this, null, function* () {
+      var _a;
+      if (!card.image) return null;
+      try {
+        const { cacheFolder, cacheLocation } = this.settings;
+        const path = card.imageLocal ? (0, import_obsidian14.normalizePath)(card.imageLocal) : `${getCacheFolderPath(note, cacheLocation, cacheFolder)}/${yield hashUrl(card.image)}`;
+        yield storeImage(this.app, card.image, path, true);
+        return (_a = card.imageLocal) != null ? _a : path;
+      } catch (e) {
+        console.error("Cards4Links: failed to refresh image", e);
+        new import_obsidian14.Notice(t("notice.refreshFailed"));
+        return null;
+      }
+    });
+  }
+  /** Asks, then moves every cached image to the trash. */
+  clearCache() {
+    return __async(this, null, function* () {
+      const { cacheFolder } = this.settings;
+      const folders = /* @__PURE__ */ new Set([
+        ...findCacheFolders(this.app, "vault-absolute", cacheFolder),
+        ...findCacheFolders(this.app, "note-relative", cacheFolder)
+      ]);
+      const cached = [];
+      for (const folder of folders) {
+        const { files } = yield getManifest(this.app, folder);
+        if (files.length > 0) cached.push({ folder, names: files.map((f) => f.filename) });
+      }
+      const count2 = cached.reduce((sum, { names }) => sum + names.length, 0);
+      if (count2 === 0) {
+        new import_obsidian14.Notice(t("notice.cacheEmpty"));
+        return;
+      }
+      new ConfirmModal(
+        this.app,
+        t("cache.clearConfirm", { count: count2 }),
+        () => void this.deleteCached(cached, count2),
+        t("cache.clearButton")
+      ).open();
+    });
+  }
+  deleteCached(cached, count2) {
+    return __async(this, null, function* () {
+      try {
+        for (const { folder, names } of cached) yield deleteFiles(this.app, folder, names);
+        new import_obsidian14.Notice(t("notice.deletedFiles", { count: count2 }));
+      } catch (e) {
+        console.error("Cards4Links: failed to clear the cache", e);
+        new import_obsidian14.Notice(t("notice.clearFailed"));
+      }
+      this.refreshCards();
     });
   }
   registerCommands() {
@@ -3308,6 +3548,13 @@ var Cards4Links = class extends import_obsidian13.Plugin {
       }
     });
     this.addCommand({
+      id: "clear-image-cache",
+      name: t("command.clearCache"),
+      callback: () => {
+        void this.clearCache();
+      }
+    });
+    this.addCommand({
       id: "open-settings",
       name: t("command.openSettings"),
       hotkeys: [{ modifiers: ["Mod", "Shift"], key: "," }],
@@ -3331,12 +3578,18 @@ var Cards4Links = class extends import_obsidian13.Plugin {
     const generator = this.makeGenerator(editor);
     new CardEditModal(this.app, {
       isNew: true,
-      card: { url: (_a = link == null ? void 0 : link.url) != null ? _a : "", title: "", description: "", image: "" },
+      card: { url: (_a = link == null ? void 0 : link.url) != null ? _a : "", title: "", description: "", image: "", thumbnail: "" },
+      defaultThumbnail: thumbnailPosition,
       look: { view: defaultView, theme, thumbnail: thumbnailPosition },
       canChooseView: true,
       fetch: (url) => generator.fetchMetadata(url),
       save: (card, view) => __async(this, null, function* () {
-        yield generator.insertCards([__spreadProps(__spreadValues({}, card), { host: hostOf(card.url) })], view, sourceFile);
+        const _a2 = card, { thumbnail } = _a2, rest = __objRest(_a2, ["thumbnail"]);
+        yield generator.insertCards(
+          [__spreadProps(__spreadValues({}, rest), { thumbnail: thumbnail || void 0, host: hostOf(card.url) })],
+          view,
+          sourceFile
+        );
         return true;
       })
     }).open();
@@ -3390,7 +3643,7 @@ var Cards4Links = class extends import_obsidian13.Plugin {
       const text = EditorExtensions.getSelectedText(editor);
       const links = findLinks(text);
       if (links.length < 2) {
-        new import_obsidian13.Notice(t("notice.selectTwoUrls"));
+        new import_obsidian14.Notice(t("notice.selectTwoUrls"));
         return;
       }
       this.isolateLinks(editor, text, links);
@@ -3419,10 +3672,10 @@ var Cards4Links = class extends import_obsidian13.Plugin {
       (source) => addMissingViews(source, this.settings.defaultView)
     );
     if (count2 === 0) {
-      new import_obsidian13.Notice(t("notice.noOldCards"));
+      new import_obsidian14.Notice(t("notice.noOldCards"));
       return;
     }
-    new import_obsidian13.Notice(t("notice.updatedCards", { count: count2 }));
+    new import_obsidian14.Notice(t("notice.updatedCards", { count: count2 }));
   }
   /** Rewrites the blocks for which `update` returns a new source. */
   rewriteBlocks(editor, update) {
@@ -3456,7 +3709,7 @@ var Cards4Links = class extends import_obsidian13.Plugin {
     return __async(this, null, function* () {
       const client = this.getRaindrop();
       if (!client) {
-        new import_obsidian13.Notice(t("raindrop.noToken"));
+        new import_obsidian14.Notice(t("raindrop.noToken"));
         return null;
       }
       try {
@@ -3466,7 +3719,7 @@ var Cards4Links = class extends import_obsidian13.Plugin {
           parseTags(this.settings.raindropTags)
         );
       } catch (e) {
-        new import_obsidian13.Notice(this.describeRaindropError(e));
+        new import_obsidian14.Notice(this.describeRaindropError(e));
         return null;
       }
     });
@@ -3482,10 +3735,10 @@ var Cards4Links = class extends import_obsidian13.Plugin {
         }
       }
       if (cards.size === 0) {
-        new import_obsidian13.Notice(t("raindrop.nothingToSave"));
+        new import_obsidian14.Notice(t("raindrop.nothingToSave"));
         return;
       }
-      new import_obsidian13.Notice(t("raindrop.saving", { count: cards.size }));
+      new import_obsidian14.Notice(t("raindrop.saving", { count: cards.size }));
       const ids = /* @__PURE__ */ new Map();
       for (const card of cards.values()) {
         const id = yield this.saveToRaindrop(card);
@@ -3502,13 +3755,13 @@ var Cards4Links = class extends import_obsidian13.Plugin {
         });
         return updated.some((s, i) => s !== sections[i]) ? joinSections(updated) : null;
       });
-      new import_obsidian13.Notice(t("raindrop.saved", { count: ids.size }));
+      new import_obsidian14.Notice(t("raindrop.saved", { count: ids.size }));
     });
   }
   openRaindropSearch(editor) {
     const client = this.getRaindrop();
     if (!client) {
-      new import_obsidian13.Notice(t("raindrop.noToken"));
+      new import_obsidian14.Notice(t("raindrop.noToken"));
       return;
     }
     const sourceFile = this.app.workspace.getActiveFile();
@@ -3519,7 +3772,7 @@ var Cards4Links = class extends import_obsidian13.Plugin {
     }).open();
   }
   getEditor() {
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian13.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian14.MarkdownView);
     return view == null ? void 0 : view.editor;
   }
   makeGenerator(editor) {
@@ -3560,7 +3813,7 @@ var Cards4Links = class extends import_obsidian13.Plugin {
     for (const milestone of CARD_MILESTONES) {
       if (newTotal >= milestone.threshold && !this.settings.milestonesShown.includes(milestone.threshold)) {
         this.settings.milestonesShown.push(milestone.threshold);
-        new import_obsidian13.Notice(t(milestone.key));
+        new import_obsidian14.Notice(t(milestone.key));
       }
     }
     void this.saveSettings();

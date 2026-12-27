@@ -1,4 +1,4 @@
-import type { CardView } from "./settings";
+import type { CardView, ThumbnailPosition } from "./settings";
 
 export type ContentType = "video" | "article";
 
@@ -12,6 +12,8 @@ export interface LinkMetadata {
   imageLocal?: string;
   watched?: boolean;
   view?: CardView;
+  /** Image position of this card, instead of the one in settings. */
+  thumbnail?: ThumbnailPosition;
   contentType?: ContentType;
   /** Id of the matching Raindrop bookmark. */
   raindrop?: number;
@@ -72,16 +74,22 @@ export class MetadataParser {
 
   private async getFavicon(): Promise<string | undefined> {
     const href = this.htmlDoc
-      .querySelector("link[rel='icon']")
-      ?.getAttr("href");
+      .querySelector("link[rel~='icon' i][href]")
+      ?.getAttr("href") ??
+      this.htmlDoc
+        .querySelector("link[rel^='apple-touch-icon' i][href]")
+        ?.getAttr("href");
     if (href) return this.resolveUrlDual(href);
     return undefined;
   }
 
   private async getImage(): Promise<string | undefined> {
     const content = this.htmlDoc
-      .querySelector("meta[property='og:image']")
-      ?.getAttr("content");
+      .querySelector("meta[property='og:image'][content]")
+      ?.getAttr("content") ||
+      this.htmlDoc
+        .querySelector("meta[name='twitter:image'][content]")
+        ?.getAttr("content");
     if (content) return this.resolveUrlDual(content);
     return undefined;
   }

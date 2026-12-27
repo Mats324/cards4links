@@ -1,6 +1,7 @@
-import { App, MarkdownSectionInformation, MarkdownView, Menu, Notice, TFile, normalizePath, parseYaml, setIcon } from "obsidian";
+import { App, MarkdownSectionInformation, MarkdownView, Menu, Notice, normalizePath, parseYaml, setIcon } from "obsidian";
 import { LinkMetadata, ContentType } from "./metadata-parser";
-import { GROUP_VIEWS, SINGLE_VIEWS } from "./settings";
+import { GROUP_VIEWS, SINGLE_VIEWS, isThumbnailPosition } from "./settings";
+import { Carousel, drawCarousel } from "./carousel";
 import type { ThumbnailPosition, CardView, CardTheme } from "./settings";
 import { CardDraft, CardEditModal } from "./card-edit-modal";
 import { CardLook, drawCard, hostOf } from "./card-view";
@@ -22,14 +23,7 @@ import {
   splitSections,
 } from "./card-block";
 import { t } from "./i18n";
-import {
-  resolveResourceUrl,
-  getManifest,
-  isExpired,
-  ensureFolder,
-  downloadImage,
-  addToManifest,
-} from "./image-cache";
+import { refreshExpired, resolveResourceUrl } from "./image-cache";
 
 function detectContentType(host: string | undefined): ContentType {
   if (!host) return "article";
@@ -44,14 +38,6 @@ const REDRAW_WINDOW_MS = 2000;
 
 /** Carousel position at the latest edit, for the block drawn in its place. */
 let lastEdit: { source: string; slide: number; time: number } | null = null;
-
-/** Distance between the starts of two slides. */
-function slideStep(viewport: HTMLElement): number {
-  const [first, second] = Array.from(
-    viewport.querySelectorAll<HTMLElement>(".cards4links-carousel-slide")
-  );
-  return second ? second.offsetLeft - first.offsetLeft : 0;
-}
 
 const VIEW_ICONS: Record<CardView, string> = {
   card: "layout-list",
@@ -80,6 +66,8 @@ export interface CardServices {
   fetch(links: LinkMatch[]): Promise<FetchedCards>;
   fetchMetadata(url: string): Promise<LinkMetadata | undefined>;
   onCreated(count: number): void;
+  /** Downloads the image to the cache; null after reporting a failure. */
+  refreshImage(card: LinkMetadata): Promise<string | null>;
   /** Present when Raindrop is enabled. Returns null after reporting a failure. */
   saveToRaindrop?(card: RaindropCard): Promise<number | null>;
 }
@@ -109,7 +97,8 @@ function isSingleView(view: unknown): view is (typeof SINGLE_VIEWS)[number] {
 export class CardProcessor {
   private source: string = "";
   private sections: string[] = [];
-  private viewport: HTMLElement | null = null;
+  private el: HTMLElement | null = null;
+  private carousel: Carousel | null = null;
   private getSection: () => MarkdownSectionInformation | null = () => null;
   private options: CardOptions;
 
@@ -129,7 +118,11 @@ export class CardProcessor {
     if (getSection) this.getSection = getSection;
     this.source = source;
     this.sections = splitSections(source);
+    this.el = el;
+    this.draw(el);
+  }
 
+  private draw(el: HTMLElement): void {
     if (this.sections.length <= 1) {
       this.renderSection(el, 0, null);
     } else if (groupView(this.sections) === "grid") {
@@ -153,80 +146,38 @@ export class CardProcessor {
   }
 
   private renderCarousel(el: HTMLElement): void {
-    const total = this.sections.length;
-    const carousel = el.createDiv({
-      cls: "cards4links-carousel",
-      attr: {
-        role: "region",
-        "aria-label": t("aria.carousel"),
-        "aria-roledescription": t("aria.carouselRoledescription"),
-        "data-theme": this.options.theme,
-      },
-    });
-    const viewport = carousel.createDiv({
-      cls: "cards4links-carousel-viewport",
-      attr: { "aria-live": "off", tabindex: "0" },
-    });
-    this.viewport = viewport;
-
-    const track = viewport.createDiv({ cls: "cards4links-carousel-track" });
-    for (let i = 0; i < total; i++) {
-      const slide = track.createDiv({
-        cls: "cards4links-carousel-slide",
-        attr: {
-          role: "group",
-          "aria-roledescription": t("aria.slideRoledescription"),
-          "aria-label": t("aria.slideOf", { current: i + 1, total }),
-        },
-      });
-      this.renderSection(slide, i, "carousel");
-    }
-
-    const dots = carousel.createDiv({
-      cls: "cards4links-carousel-dots",
-      attr: { role: "tablist", "aria-label": t("aria.slideNavigation") },
-    });
-    for (let i = 0; i < total; i++) {
-      const dot = dots.createEl("button", {
-        cls: "cards4links-carousel-dot",
-        attr: {
-          role: "tab",
-          "aria-selected": i === 0 ? "true" : "false",
-          "aria-label": t("aria.goToSlide", { index: i + 1 }),
-          "data-index": String(i),
-        },
-      });
-      dot.classList.toggle("cards4links-carousel-dot-active", i === 0);
-    }
-
-    const prevBtn = carousel.createEl("button", {
-      cls: "cards4links-carousel-prev",
-      attr: { "aria-label": t("aria.previousSlide"), disabled: "" },
-    });
-    setIcon(prevBtn, "chevron-left");
-    const nextBtn = carousel.createEl("button", {
-      cls: "cards4links-carousel-next",
-      attr: { "aria-label": t("aria.nextSlide") },
-    });
-    setIcon(nextBtn, "chevron-right");
-
-    this.setupCarouselNav(viewport, dots, prevBtn, nextBtn);
-    this.restoreSlide(viewport, track);
+    const isRedrawn =
+      lastEdit !== null &&
+      Date.now() - lastEdit.time < REDRAW_WINDOW_MS &&
+      isSameSource(lastEdit.source, this.source);
+    this.carousel = drawCarousel(
+      el,
+      this.sections.length,
+      this.options.theme,
+      isRedrawn && lastEdit ? lastEdit.slide : 0,
+      (slide, i) => this.renderSection(slide, i, "carousel")
+    );
   }
 
-  private restoreSlide(viewport: HTMLElement, track: HTMLElement): void {
-    if (
-      !lastEdit ||
-      Date.now() - lastEdit.time > REDRAW_WINDOW_MS ||
-      !isSameSource(lastEdit.source, this.source)
-    ) {
-      return;
-    }
-    const index = Math.min(lastEdit.slide, track.children.length - 1);
-    window.requestAnimationFrame(() => {
-      const slide = track.children[index] as HTMLElement;
-      viewport.scrollTo({ left: slide.offsetLeft, behavior: "instant" });
-    });
+  /** Draws the block again, with new options when given. */
+  redraw(options?: Partial<CardOptions>, services?: CardServices): void {
+    if (!this.el) return;
+    if (options) this.options = { ...DEFAULT_OPTIONS, ...options };
+    if (services) this.services = services;
+    this.rememberSlide(this.source);
+    this.destroy();
+    this.el.empty();
+    this.draw(this.el);
+  }
+
+  /** To call when the block leaves the page. */
+  destroy(): void {
+    this.carousel?.destroy();
+    this.carousel = null;
+  }
+
+  private rememberSlide(source: string, slide = this.carousel?.current()): void {
+    if (slide !== undefined) lastEdit = { source, slide, time: Date.now() };
   }
 
   private parseYaml(source: string): LinkMetadata {
@@ -266,6 +217,8 @@ export class CardProcessor {
       view: yaml.view ?? "card",
       contentType: detectContentType(yaml.host),
       raindrop: yaml.raindrop,
+      thumbnail:
+        yaml.thumbnail && isThumbnailPosition(yaml.thumbnail) ? yaml.thumbnail : undefined,
     };
   }
 
@@ -282,11 +235,18 @@ export class CardProcessor {
         : null;
     const look: CardLook = {
       view: group ?? (isSingleView(data.view) ? data.view : "card"),
-      thumbnail: thumbnailPosition,
+      thumbnail: (!group && data.thumbnail) || thumbnailPosition,
       theme,
     };
     const { container, footer } = drawCard(parent, data, look, localImage);
-    if (localImage) void this.checkTtl(data);
+    if (localImage && data.imageLocal && data.image) {
+      refreshExpired(
+        this.app,
+        data.image,
+        normalizePath(data.imageLocal),
+        this.options.cacheTTL
+      ).catch((e) => console.error("Cards4Links: TTL refresh failed", e));
+    }
 
     const actions = footer.createDiv({ cls: "cards4links-actions" });
     // Keep the focus, and on phones the keyboard, as they are
@@ -377,6 +337,11 @@ export class CardProcessor {
       void navigator.clipboard.writeText(data.url);
       new Notice(t("notice.urlCopied"));
     });
+    if (services && this.options.cacheImages && data.image) {
+      add(t("menu.refreshImage"), "refresh-cw", () =>
+        void this.refreshImage(services, data, index)
+      );
+    }
     if (services?.saveToRaindrop) {
       const saved = Boolean(data.raindrop);
       add(
@@ -403,6 +368,19 @@ export class CardProcessor {
       { x: rect.right, y: rect.bottom, left: true },
       button.ownerDocument
     );
+  }
+
+  /** Downloads the image again and shows it. */
+  private async refreshImage(
+    services: CardServices,
+    data: LinkMetadata,
+    index: number
+  ): Promise<void> {
+    const path = await services.refreshImage(data);
+    if (path === null) return;
+    // Same path, new content: there is nothing to write, only to draw again
+    if (path === data.imageLocal) this.redraw();
+    else this.updateCardBlock(index, "imageLocal", path);
   }
 
   private async saveToRaindrop(
@@ -434,17 +412,19 @@ export class CardProcessor {
       description: String(data.description ?? ""),
       image: String(data.image ?? ""),
       favicon: data.favicon,
+      thumbnail: data.thumbnail ?? "",
     };
     new CardEditModal(this.app, {
       isNew: false,
       card,
       look,
+      defaultThumbnail: this.options.thumbnailPosition,
       canChooseView: !isGroup,
       fetch: (url) => services.fetchMetadata(url),
       save: async (draft, view) => {
         let section = this.sections[index];
         // Only what changed: the rest stays as the user wrote it
-        for (const field of ["url", "title", "description", "image", "favicon"] as const) {
+        for (const field of ["url", "title", "description", "image", "favicon", "thumbnail"] as const) {
           if ((draft[field] ?? "") !== (card[field] ?? "")) {
             section = setField(section, field, draft[field] ?? "");
           }
@@ -467,46 +447,13 @@ export class CardProcessor {
   ): Promise<LinkMatch[]> {
     const { sections, failed } = await services.fetch(links);
     if (sections.length > 0) {
-      if (!this.writeSections(appendSections(this.sections, sections))) return links;
+      if (!this.writeSections(appendSections(this.sections, sections), this.sections.length)) return links;
       services.onCreated(sections.length);
     }
     if (failed.length > 0) {
       new Notice(t("notice.linksNotAdded", { count: failed.length }));
     }
     return failed;
-  }
-
-  private async checkTtl(data: LinkMetadata): Promise<void> {
-    if (!data.imageLocal || this.options.cacheTTL <= 0 || !data.image) return;
-    // The manifest sits next to the image, whichever note is active
-    const imagePath = normalizePath(data.imageLocal);
-    const slash = imagePath.lastIndexOf("/");
-    const folder = imagePath.slice(0, Math.max(slash, 0));
-    const filename = imagePath.slice(slash + 1);
-    const manifest = await getManifest(this.app, folder);
-    const entry = manifest.files.find((f) => f.filename === filename);
-    if (!entry) return;
-    if (!isExpired(entry, this.options.cacheTTL)) return;
-
-    try {
-      const buffer = await downloadImage(data.image);
-      const file = this.app.vault.getAbstractFileByPath(imagePath);
-      if (file instanceof TFile) {
-        await this.app.vault.modifyBinary(file, buffer);
-      } else {
-        await ensureFolder(this.app, folder);
-        await this.app.vault.createBinary(imagePath, buffer);
-      }
-      const tf = this.app.vault.getAbstractFileByPath(imagePath);
-      await addToManifest(this.app, folder, {
-        filename,
-        originalUrl: data.image,
-        cachedAt: new Date().toISOString(),
-        size: tf instanceof TFile ? tf.stat.size : 0,
-      });
-    } catch (e) {
-      console.error("Cards4Links: TTL refresh failed", e);
-    }
   }
 
   private updateCardBlock(
@@ -521,15 +468,12 @@ export class CardProcessor {
     return this.writeSections(this.sections.map((s, i) => (i === index ? section : s)));
   }
 
-  private writeSections(newSections: string[]): boolean {
+  /** `slide` is the one to show afterwards, by default the current one. */
+  private writeSections(newSections: string[], slide?: number): boolean {
     const newSource = joinSections(newSections);
 
     // Writing redraws the block: tell the new carousel which slide to show
-    const viewport = this.viewport;
-    if (viewport) {
-      const slide = Math.round(viewport.scrollLeft / (slideStep(viewport) || 1));
-      lastEdit = { source: newSource, slide, time: Date.now() };
-    }
+    this.rememberSlide(newSource, slide);
     if (!this.replaceBlock(this.source, newSource)) return false;
 
     this.sections = newSections;
@@ -573,78 +517,5 @@ export class CardProcessor {
     const container = createDiv({ cls: "cards4links-error" });
     container.setText(t("error.cardlink", { message: error.message }));
     return container;
-  }
-
-  private setupCarouselNav(
-    viewport: HTMLElement,
-    dotsContainer: HTMLElement,
-    prevBtn: HTMLElement,
-    nextBtn: HTMLElement
-  ): void {
-    const slides = Array.from(viewport.querySelectorAll<HTMLElement>(".cards4links-carousel-slide"));
-    const dots = Array.from(dotsContainer.querySelectorAll<HTMLElement>(".cards4links-carousel-dot"));
-    if (slides.length === 0) return;
-
-    const updateNav = (): void => {
-      const scrollLeft = viewport.scrollLeft;
-      const maxScroll = viewport.scrollWidth - viewport.clientWidth;
-      const atStart = scrollLeft <= 1;
-      const atEnd = scrollLeft >= maxScroll - 1;
-
-      prevBtn.toggleAttribute("disabled", atStart);
-      nextBtn.toggleAttribute("disabled", atEnd);
-
-      let closestIdx = 0;
-      let closestDist = Infinity;
-      slides.forEach((slide, i) => {
-        const dist = Math.abs(slide.offsetLeft - scrollLeft);
-        if (dist < closestDist) {
-          closestDist = dist;
-          closestIdx = i;
-        }
-      });
-
-      dots.forEach((dot, i) => {
-        const isActive = i === closestIdx;
-        dot.classList.toggle("cards4links-carousel-dot-active", isActive);
-        dot.setAttribute("aria-selected", isActive ? "true" : "false");
-      });
-    };
-
-    let scrollTimer = 0;
-    viewport.addEventListener("scroll", () => {
-      window.clearTimeout(scrollTimer);
-      scrollTimer = window.setTimeout(updateNav, 60);
-    });
-
-    prevBtn.addEventListener("click", () => {
-      void viewport.scrollBy({ left: -slideStep(viewport), behavior: "smooth" });
-    });
-
-    nextBtn.addEventListener("click", () => {
-      void viewport.scrollBy({ left: slideStep(viewport), behavior: "smooth" });
-    });
-
-    dotsContainer.addEventListener("click", (e) => {
-      const dot = (e.target as HTMLElement).closest<HTMLElement>(".cards4links-carousel-dot");
-      if (!dot) return;
-      const idx = parseInt(dot.dataset.index ?? "0", 10);
-      const target = slides[idx];
-      if (target) {
-        viewport.scrollTo({ left: target.offsetLeft, behavior: "smooth" });
-      }
-    });
-
-    viewport.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        void viewport.scrollBy({ left: -slideStep(viewport), behavior: "smooth" });
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        void viewport.scrollBy({ left: slideStep(viewport), behavior: "smooth" });
-      }
-    });
-
-    window.requestAnimationFrame(() => updateNav());
   }
 }

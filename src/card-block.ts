@@ -147,9 +147,11 @@ export type CardField =
   | "image"
   | "watched"
   | "view"
+  | "thumbnail"
+  | "imageLocal"
   | "raindrop";
 
-const QUOTED_FIELDS: CardField[] = ["title", "description", "favicon", "image"];
+const QUOTED_FIELDS: CardField[] = ["title", "description", "favicon", "image", "imageLocal"];
 
 /**
  * Sets a field in a card section, quoting text so it stays valid YAML. An empty

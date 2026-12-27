@@ -1,4 +1,14 @@
-import { Plugin, Editor, MarkdownView, Menu, Notice, parseYaml } from "obsidian";
+import {
+  Plugin,
+  Editor,
+  MarkdownRenderChild,
+  MarkdownView,
+  Menu,
+  Notice,
+  TFile,
+  normalizePath,
+  parseYaml,
+} from "obsidian";
 import {
   Cards4LinksSettings,
   Cards4LinksSettingTab,
@@ -6,7 +16,17 @@ import {
 } from "./settings";
 import { CardGenerator } from "./card-generator";
 import { CardEditModal } from "./card-edit-modal";
-import { CardProcessor } from "./card-processor";
+import { CardProcessor, type CardServices } from "./card-processor";
+import { ConfirmModal } from "./confirm-modal";
+import {
+  deleteFiles,
+  findCacheFolders,
+  getCacheFolderPath,
+  getManifest,
+  hashUrl,
+  storeImage,
+} from "./image-cache";
+import type { LinkMetadata } from "./metadata-parser";
 import { hostOf } from "./card-view";
 import { isUrl, isImage, findLinks, hasOnlyLinks, LinkMatch } from "./utils";
 import {
@@ -55,6 +75,8 @@ function readUnsavedCard(section: string): RaindropCard | null {
 
 export default class Cards4Links extends Plugin {
   settings!: Cards4LinksSettings;
+  /** Redraws the blocks on screen, one function each. */
+  private openCards = new Set<() => void>();
 
   setLanguage(lang: LanguageSetting): void {
     this.settings.language = lang;
@@ -87,29 +109,18 @@ export default class Cards4Links extends Plugin {
     }
 
     this.registerMarkdownCodeBlockProcessor("cardlink", (source, el, ctx) => {
-      const processor = new CardProcessor(
-        this.app,
-        this.settings,
-        {
-          fetch: async (links) => {
-            const editor = this.getEditor();
-            if (!editor) return { sections: [], failed: links };
-            return this.makeGenerator(editor).fetchCards(
-              links,
-              this.app.workspace.getActiveFile()
-            );
-          },
-          fetchMetadata: async (url) => {
-            const editor = this.getEditor();
-            return editor && this.makeGenerator(editor).fetchMetadata(url);
-          },
-          onCreated: (count) => this.onCardsCreated(count),
-          saveToRaindrop: this.settings.raindropEnabled
-            ? (card) => this.saveToRaindrop(card)
-            : undefined,
-        }
-      );
+      const makeServices = () => this.makeCardServices(ctx.sourcePath);
+      const processor = new CardProcessor(this.app, this.settings, makeServices());
       processor.run(source, el, () => ctx.getSectionInfo(el));
+
+      const redraw = () => processor.redraw(this.settings, makeServices());
+      const child = new MarkdownRenderChild(el);
+      child.register(() => {
+        processor.destroy();
+        this.openCards.delete(redraw);
+      });
+      this.openCards.add(redraw);
+      ctx.addChild(child);
     });
 
     this.registerEvent(
@@ -121,6 +132,91 @@ export default class Cards4Links extends Plugin {
     );
 
     this.addSettingTab(new Cards4LinksSettingTab(this.app, this));
+  }
+
+  /** Shows the current settings in the cards already on screen. */
+  refreshCards(): void {
+    for (const redraw of this.openCards) redraw();
+  }
+
+  private makeCardServices(sourcePath: string): CardServices {
+    return {
+      fetch: async (links) => {
+        const editor = this.getEditor();
+        if (!editor) return { sections: [], failed: links };
+        return this.makeGenerator(editor).fetchCards(links, this.getFile(sourcePath));
+      },
+      fetchMetadata: async (url) => {
+        const editor = this.getEditor();
+        return editor && this.makeGenerator(editor).fetchMetadata(url);
+      },
+      onCreated: (count) => this.onCardsCreated(count),
+      refreshImage: (card) => this.refreshImage(card, this.getFile(sourcePath)),
+      saveToRaindrop: this.settings.raindropEnabled
+        ? (card) => this.saveToRaindrop(card)
+        : undefined,
+    };
+  }
+
+  private getFile(path: string): TFile | null {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    return file instanceof TFile ? file : null;
+  }
+
+  private async refreshImage(card: LinkMetadata, note: TFile | null): Promise<string | null> {
+    if (!card.image) return null;
+    try {
+      const { cacheFolder, cacheLocation } = this.settings;
+      const path = card.imageLocal
+        ? normalizePath(card.imageLocal)
+        : `${getCacheFolderPath(note, cacheLocation, cacheFolder)}/${await hashUrl(card.image)}`;
+      await storeImage(this.app, card.image, path, true);
+      return card.imageLocal ?? path;
+    } catch (e) {
+      console.error("Cards4Links: failed to refresh image", e);
+      new Notice(t("notice.refreshFailed"));
+      return null;
+    }
+  }
+
+  /** Asks, then moves every cached image to the trash. */
+  private async clearCache(): Promise<void> {
+    const { cacheFolder } = this.settings;
+    const folders = new Set([
+      ...findCacheFolders(this.app, "vault-absolute", cacheFolder),
+      ...findCacheFolders(this.app, "note-relative", cacheFolder),
+    ]);
+    const cached: { folder: string; names: string[] }[] = [];
+    for (const folder of folders) {
+      const { files } = await getManifest(this.app, folder);
+      if (files.length > 0) cached.push({ folder, names: files.map((f) => f.filename) });
+    }
+    const count = cached.reduce((sum, { names }) => sum + names.length, 0);
+    if (count === 0) {
+      new Notice(t("notice.cacheEmpty"));
+      return;
+    }
+
+    new ConfirmModal(
+      this.app,
+      t("cache.clearConfirm", { count }),
+      () => void this.deleteCached(cached, count),
+      t("cache.clearButton")
+    ).open();
+  }
+
+  private async deleteCached(
+    cached: { folder: string; names: string[] }[],
+    count: number
+  ): Promise<void> {
+    try {
+      for (const { folder, names } of cached) await deleteFiles(this.app, folder, names);
+      new Notice(t("notice.deletedFiles", { count }));
+    } catch (e) {
+      console.error("Cards4Links: failed to clear the cache", e);
+      new Notice(t("notice.clearFailed"));
+    }
+    this.refreshCards();
   }
 
   private registerCommands(): void {
@@ -193,6 +289,14 @@ export default class Cards4Links extends Plugin {
     });
 
     this.addCommand({
+      id: "clear-image-cache",
+      name: t("command.clearCache"),
+      callback: () => {
+        void this.clearCache();
+      },
+    });
+
+    this.addCommand({
       id: "open-settings",
       name: t("command.openSettings"),
       hotkeys: [{ modifiers: ["Mod", "Shift"], key: "," }],
@@ -219,12 +323,18 @@ export default class Cards4Links extends Plugin {
     const generator = this.makeGenerator(editor);
     new CardEditModal(this.app, {
       isNew: true,
-      card: { url: link?.url ?? "", title: "", description: "", image: "" },
+      card: { url: link?.url ?? "", title: "", description: "", image: "", thumbnail: "" },
+      defaultThumbnail: thumbnailPosition,
       look: { view: defaultView, theme, thumbnail: thumbnailPosition },
       canChooseView: true,
       fetch: (url) => generator.fetchMetadata(url),
       save: async (card, view) => {
-        await generator.insertCards([{ ...card, host: hostOf(card.url) }], view, sourceFile);
+        const { thumbnail, ...rest } = card;
+        await generator.insertCards(
+          [{ ...rest, thumbnail: thumbnail || undefined, host: hostOf(card.url) }],
+          view,
+          sourceFile
+        );
         return true;
       },
     }).open();
