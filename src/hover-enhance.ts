@@ -8,8 +8,8 @@ import {
   type PluginValue,
   type ViewUpdate,
 } from "@codemirror/view";
-import { setIcon } from "obsidian";
-import { extractUrlFromLink, findBareUrls, lineUrlRegex, linkLineRegex } from "./utils";
+import { Platform, setIcon } from "obsidian";
+import { extractUrlFromLink, findBareUrls, findLinks, isImage, lineUrlRegex, linkLineRegex } from "./utils";
 import { findCodeRanges } from "./card-block";
 import { t } from "./i18n";
 
@@ -25,6 +25,16 @@ const SHOW_DELAY_MS = 150;
 const HIDE_DELAY_MS = 150;
 const POPOVER_MARGIN = 16;
 const POPOVER_OFFSET = 6;
+/** Pause after typing or moving the cursor before suggesting a card. */
+const SUGGEST_DELAY_MS = 600;
+const SUGGEST_LIFETIME_MS = 8000;
+
+export interface CardPromptOptions {
+  isHoverOn(): boolean;
+  isSuggestOn(): boolean;
+  hoverLifetimeMs(): number;
+  onConvert(payload: HoverConvertPayload): void;
+}
 
 const hoverUrlRegex = new RegExp(
   `${linkLineRegex.source}|${lineUrlRegex.source}`,
@@ -44,11 +54,18 @@ export function payloadRange(
   return { from, to };
 }
 
-export function hoverEnhanceExtension(
-  enabled: () => boolean,
-  getTooltipDurationMs: () => number,
-  onConvert: (payload: HoverConvertPayload) => void
-): Extension {
+/** Where a card would break the note: code blocks and note properties. */
+function findClosedRanges(text: string): { start: number; end: number }[] {
+  const properties = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)/.exec(text);
+  const ranges = findCodeRanges(text);
+  return properties ? [{ start: 0, end: properties[0].length }, ...ranges] : ranges;
+}
+
+/**
+ * Offers to turn a link into a card: when the pointer is on it and, on every
+ * device, when the cursor is. Nothing in the note moves, the offer floats.
+ */
+export function cardPromptExtension(options: CardPromptOptions): Extension {
   return ViewPlugin.fromClass(
     class HoverEnhancePlugin implements PluginValue {
       view: EditorView;
@@ -62,6 +79,13 @@ export function hoverEnhanceExtension(
       private showTimer = -1;
       private hideTimer = -1;
       private shownAt = -1;
+      /** What opened the popover: the pointer does not close a suggestion. */
+      private isSuggestion = false;
+      private suggestTimer = -1;
+      /** Link suggested last, not to insist while the cursor stays on it. */
+      private lastSuggested = "";
+      /** Links refused or already converted in this editor. */
+      private declined = new Set<string>();
       private lastClientX = -1;
       private lastClientY = -1;
 
@@ -81,9 +105,10 @@ export function hoverEnhanceExtension(
 
       update(update: ViewUpdate): void {
         this.decorations = this.matcher.updateDeco(update, this.decorations);
-        if (update.docChanged) {
-          this.hardHide();
-          return;
+        if (update.docChanged || update.selectionSet || update.focusChanged) {
+          if (update.docChanged || this.isSuggestion) this.hardHide();
+          this.scheduleSuggestion();
+          if (update.docChanged) return;
         }
         if (!update.geometryChanged || !this.popover) return;
         if (!this.positionPopover(this.popover)) this.hide();
@@ -91,7 +116,44 @@ export function hoverEnhanceExtension(
 
       destroy(): void {
         this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+        window.clearTimeout(this.suggestTimer);
         this.hardHide();
+      }
+
+      private scheduleSuggestion(): void {
+        window.clearTimeout(this.suggestTimer);
+        this.suggestTimer = window.setTimeout(() => this.suggest(), SUGGEST_DELAY_MS);
+      }
+
+      private suggest(): void {
+        const { state, hasFocus } = this.view;
+        if (!options.isSuggestOn() || !hasFocus || !navigator.onLine) return;
+        if (this.popover || !state.selection.main.empty) return;
+
+        const payload = this.findNearCursor(state.selection.main.head);
+        const key = payload ? `${payload.line} ${payload.url}` : "";
+        if (key === this.lastSuggested) return;
+        this.lastSuggested = key;
+        if (!payload || this.declined.has(payload.url) || isImage(payload.url)) return;
+
+        this.payload = payload;
+        this.showPopover(true);
+        this.hideTimer = window.setTimeout(() => this.hardHide(), SUGGEST_LIFETIME_MS);
+      }
+
+      /**
+       * The link the cursor is on. A tap on a link opens it on phones, so there
+       * the closest link of the line will do.
+       */
+      private findNearCursor(head: number): HoverConvertPayload | null {
+        const exact = this.findPayload(head);
+        if (exact || !Platform.isMobile) return exact;
+
+        const line = this.view.state.doc.lineAt(head);
+        const distance = ({ start, end }: { start: number; end: number }) =>
+          Math.max(line.from + start - head, head - line.from - end);
+        const [closest] = findLinks(line.text).sort((a, b) => distance(a) - distance(b));
+        return closest ? this.findPayload(line.from + closest.start + 1) : null;
       }
 
       private readonly onScroll = (): void => {
@@ -102,13 +164,14 @@ export function hoverEnhanceExtension(
       handleMousemove(event: MouseEvent): void {
         this.lastClientX = event.clientX;
         this.lastClientY = event.clientY;
-        if (!enabled()) {
-          this.hardHide();
+        if (!options.isHoverOn()) {
+          if (!this.isSuggestion) this.hardHide();
           return;
         }
         const span = this.urlSpanFromEvent(event);
         if (span) {
           if (span !== this.activeSpan) {
+            if (this.isSuggestion) this.hardHide();
             this.activeSpan = span;
             const pos = this.view.posAtCoords({
               x: event.clientX,
@@ -125,6 +188,7 @@ export function hoverEnhanceExtension(
           }
           return;
         }
+        if (this.isSuggestion) return;
         this.activeSpan = null;
         if (this.popover && this.isOverPopover(event.clientX, event.clientY)) {
           this.cancelHideTimer();
@@ -134,6 +198,7 @@ export function hoverEnhanceExtension(
       }
 
       handleMouseleave(): void {
+        if (this.isSuggestion) return;
         this.scheduleHide();
       }
 
@@ -163,7 +228,7 @@ export function hoverEnhanceExtension(
         const { doc } = this.view.state;
         if (this.codeDoc !== doc) {
           this.codeDoc = doc;
-          this.codeRanges = findCodeRanges(doc.toString());
+          this.codeRanges = findClosedRanges(doc.toString());
         }
         return this.codeRanges.some((r) => pos >= r.start && pos <= r.end);
       }
@@ -171,7 +236,9 @@ export function hoverEnhanceExtension(
       private findPayload(pos: number): HoverConvertPayload | null {
         if (this.isInCode(pos)) return null;
         const line = this.view.state.doc.lineAt(pos);
-        const text = this.view.state.doc.sliceString(line.from, line.to);
+        const { text } = line;
+        // A card takes several lines: in a table it would break the row
+        if (/^[ \t>]*\|/.test(text) || text.includes("[Fetching Data#")) return null;
 
         for (const match of text.matchAll(linkLineRegex)) {
           const start = match.index ?? 0;
@@ -232,8 +299,8 @@ export function hoverEnhanceExtension(
         }
       }
 
-      private showPopover(): void {
-        if (!this.payload || !this.activeSpan) return;
+      private showPopover(isSuggestion = false): void {
+        if (!this.payload || (!isSuggestion && !this.activeSpan)) return;
         this.removePopover();
 
         const popover = createDiv({ cls: "cards4links-hover-tooltip" });
@@ -241,7 +308,7 @@ export function hoverEnhanceExtension(
           cls: "cards4links-hover-convert",
         });
         setIcon(button, "wand-2");
-        button.createSpan({ text: t("hover.convertButton") });
+        button.createSpan({ text: t(isSuggestion ? "hover.suggest" : "hover.convertButton") });
 
         button.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -253,16 +320,35 @@ export function hoverEnhanceExtension(
           this.view.focus();
           const payload = this.payload;
           this.removePopover();
-          if (payload) onConvert(payload);
+          if (!payload) return;
+          this.declined.add(payload.url);
+          options.onConvert(payload);
         });
+        if (isSuggestion) this.addDismiss(popover);
 
         this.view.dom.appendChild(popover);
         this.popover = popover;
+        this.isSuggestion = isSuggestion;
         if (!this.positionPopover(popover)) {
           this.hardHide();
           return;
         }
         this.shownAt = Date.now();
+      }
+
+      private addDismiss(popover: HTMLElement): void {
+        const button = popover.createEl("button", {
+          cls: "cards4links-hover-dismiss",
+          attr: { "aria-label": t("hover.dismiss") },
+        });
+        setIcon(button, "x");
+        // Keep the focus in the editor, and the keyboard open on phones
+        button.addEventListener("mousedown", (e) => e.preventDefault());
+        button.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (this.payload) this.declined.add(this.payload.url);
+          this.hardHide();
+        });
       }
 
       private positionPopover(popover: HTMLElement): boolean {
@@ -342,12 +428,13 @@ export function hoverEnhanceExtension(
         this.payload = null;
         this.activeSpan = null;
         this.shownAt = -1;
+        this.isSuggestion = false;
       }
 
       private graceElapsed(): boolean {
         return (
           this.shownAt < 0 ||
-          Date.now() >= this.shownAt + getTooltipDurationMs()
+          Date.now() >= this.shownAt + options.hoverLifetimeMs()
         );
       }
 
@@ -355,7 +442,7 @@ export function hoverEnhanceExtension(
         if (this.hideTimer >= 0) return;
         const delay = Math.max(
           0,
-          this.shownAt + getTooltipDurationMs() - Date.now()
+          this.shownAt + options.hoverLifetimeMs() - Date.now()
         );
         this.hideTimer = window.setTimeout(() => {
           this.hideTimer = -1;

@@ -1,7 +1,8 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { afterEach, expect, it, vi } from "vitest";
-import { hoverEnhanceExtension } from "../src/hover-enhance";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Platform } from "./mocks/obsidian";
+import { cardPromptExtension } from "../src/hover-enhance";
 
 const URL_TEXT = "https://aaa.com";
 
@@ -10,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(doc: string) {
+function setup(doc: string, suggest = false) {
   vi.useFakeTimers();
   Object.assign(Node.prototype, {
     instanceOf(this: Node, type: new () => Node) {
@@ -24,7 +25,12 @@ function setup(doc: string) {
     parent: document.body,
     state: EditorState.create({
       doc,
-      extensions: hoverEnhanceExtension(() => true, () => 0, onConvert),
+      extensions: cardPromptExtension({
+        isHoverOn: () => true,
+        isSuggestOn: () => suggest,
+        hoverLifetimeMs: () => 0,
+        onConvert,
+      }),
     }),
   });
   const coords = vi
@@ -65,4 +71,94 @@ it.each([
   hover(1, view.state.doc.line(4).from + 3);
   expect(view.dom.querySelector(".cards4links-hover-convert")).not.toBeNull();
   view.destroy();
+});
+
+describe("suggestion at the cursor", () => {
+  afterEach(() => {
+    Platform.isMobile = false;
+  });
+
+  function open(marked: string, mobile = false) {
+    Platform.isMobile = mobile;
+    const doc = marked.replace("|", "");
+    const { view, onConvert } = setup(doc, true);
+    vi.spyOn(view, "hasFocus", "get").mockReturnValue(true);
+    const moveTo = (pos: number, wait = 700) => {
+      view.dispatch({ selection: { anchor: pos } });
+      vi.advanceTimersByTime(wait);
+    };
+    const button = (cls = "convert") =>
+      view.dom.querySelector<HTMLElement>(`.cards4links-hover-${cls}`);
+    moveTo(marked.indexOf("|"));
+    return { view, onConvert, moveTo, button };
+  }
+
+  it("asks when the cursor is on a link, and converts it", () => {
+    const { button, onConvert, view } = open(`see ${URL_TEXT}|\nend`);
+    expect(button()?.textContent).toBe("Create a card?");
+    button()!.click();
+    expect(onConvert).toHaveBeenCalledWith(
+      expect.objectContaining({ url: URL_TEXT, line: 0, fromCh: 4 })
+    );
+    expect(button()).toBeNull();
+    view.destroy();
+  });
+
+  it("waits for a pause, goes away when typing and by itself", () => {
+    const { button, view, moveTo } = open(`${URL_TEXT}|\nend`);
+    expect(button()).not.toBeNull();
+    view.dispatch({ changes: { from: URL_TEXT.length, insert: "/a" } });
+    expect(button()).toBeNull();
+    vi.advanceTimersByTime(300);
+    expect(button()).toBeNull();
+    vi.advanceTimersByTime(400);
+    expect(button()).not.toBeNull();
+    vi.advanceTimersByTime(8000);
+    expect(button()).toBeNull();
+    // Same link: not again until the cursor has been elsewhere
+    moveTo(3);
+    expect(button()).toBeNull();
+    moveTo(view.state.doc.length);
+    moveTo(3);
+    expect(button()).not.toBeNull();
+    view.destroy();
+  });
+
+  it("does not insist on a refused link", () => {
+    const { button, view, moveTo } = open(`${URL_TEXT}|\nend`);
+    button("dismiss")!.click();
+    moveTo(view.state.doc.length);
+    moveTo(3);
+    expect(button()).toBeNull();
+    view.destroy();
+  });
+
+  it("is not closed by moving the pointer", () => {
+    const { button, view } = open(`${URL_TEXT}|\nend`);
+    view.contentDOM.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    vi.advanceTimersByTime(1000);
+    expect(button()).not.toBeNull();
+    view.destroy();
+  });
+
+  it.each([
+    ["code", `\`\`\`\n${URL_TEXT}|\n\`\`\``],
+    ["note properties", `---\nsource: ${URL_TEXT}|\n---\ntext`],
+    ["a table", `| a | b |\n| - | - |\n| ${URL_TEXT}| | x |`],
+    ["an image link", `${URL_TEXT}/a.png|`],
+    ["a card being fetched", `[Fetching Data#ab12](${URL_TEXT})|`],
+    ["plain text", `text| ${URL_TEXT}`],
+  ])("stays away from %s", (_, marked) => {
+    const { button, view } = open(marked);
+    expect(button()).toBeNull();
+    view.destroy();
+  });
+
+  it("on phones takes the closest link of the line", () => {
+    const line = `https://bbb.com some| text ${URL_TEXT}`;
+    const { button, onConvert, view } = open(line, true);
+    button()!.click();
+    expect(onConvert).toHaveBeenCalledWith(expect.objectContaining({ url: "https://bbb.com" }));
+    view.destroy();
+  });
 });

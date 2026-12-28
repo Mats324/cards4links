@@ -41,7 +41,7 @@ import {
 import { parseTags, RaindropCard, RaindropClient, RaindropError } from "./raindrop";
 import { RaindropSearchModal } from "./raindrop-search-modal";
 import { EditorExtensions, TextChange } from "./editor-extensions";
-import { hoverEnhanceExtension } from "./hover-enhance";
+import { cardPromptExtension } from "./hover-enhance";
 import type { HoverConvertPayload } from "./hover-enhance";
 import { quietUndoExtension } from "./quiet-undo";
 import { LanguageSetting, resolveLang, setLanguage as applyLang, t } from "./i18n";
@@ -85,13 +85,14 @@ export default class Cards4Links extends Plugin {
     this.registerCommands();
 
     this.registerEditorExtension(
-      hoverEnhanceExtension(
-        () => this.settings.hoverEnhance,
-        () => this.settings.hoverTooltipDurationMs,
-        (payload) => {
+      cardPromptExtension({
+        isHoverOn: () => this.settings.hoverEnhance,
+        isSuggestOn: () => this.settings.suggestCards,
+        hoverLifetimeMs: () => this.settings.hoverTooltipDurationMs,
+        onConvert: (payload) => {
           void this.convertHoveredUrl(payload);
-        }
-      )
+        },
+      })
     );
 
     this.registerEditorExtension(quietUndoExtension());

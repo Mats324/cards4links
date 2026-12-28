@@ -148,3 +148,12 @@ describe("punctuation around URLs", () => {
     expect(await run("enhanceSelected", `|${note}|`)).toBe(note);
   });
 });
+
+it("keeps a card created in a callout inside it", async () => {
+  const text = await run("enhanceSelected", `> [!note]\n> see |${A}| now\nend`);
+  const lines = text.split("\n");
+  expect(lines.at(-1)).toBe("end");
+  expect(lines.slice(0, -1).every((line) => line.startsWith("> "))).toBe(true);
+  expect(text).toContain("> ```cardlink\n> url: https://aaa.com");
+  expect(text).toContain("> ```\n>  now\nend");
+});

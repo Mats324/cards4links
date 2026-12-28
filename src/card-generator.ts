@@ -10,6 +10,12 @@ import { getCacheFolderPath, hashUrl, storeImage } from "./image-cache";
 
 const MAX_PARALLEL_FETCHES = 5;
 
+/** Repeats the ">" of a quote or callout, so that new lines stay in it. */
+function keepQuoted(content: string, lineStart: string): string {
+  const prefix = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)?.[0];
+  return prefix ? content.split("\n").join(`\n${prefix}`) : content;
+}
+
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 export interface FetchedCards {
@@ -146,8 +152,12 @@ export class CardGenerator {
     }
 
     const sections = cards.map((card) => this.generateSection(card, view));
+    const { line, ch } = this.editor.getCursor("from");
     this.editor.replaceSelection(
-      "\n```cardlink\n" + joinSections(sections) + "\n```\n"
+      keepQuoted(
+        "\n```cardlink\n" + joinSections(sections) + "\n```\n",
+        this.editor.getLine(line).slice(0, ch)
+      )
     );
     this.onCardsCreated?.(cards.length);
   }
@@ -163,8 +173,9 @@ export class CardGenerator {
       return false;
     }
 
+    const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     EditorExtensions.applyChanges(this.editor, text, [
-      { start, end: start + placeholder.length, content },
+      { start, end: start + placeholder.length, content: keepQuoted(content, line) },
     ]);
     return true;
   }

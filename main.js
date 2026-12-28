@@ -200,6 +200,10 @@ var en = {
   "settings.achievementsButton": "Show achievements",
   "settings.achievementNotices": "Achievement notices",
   "settings.achievementNoticesDesc": "Show a notice when you reach an achievement.",
+  "hover.suggest": "Create a card?",
+  "hover.dismiss": "Don't suggest for this link",
+  "settings.suggestCards": "Suggest cards for links",
+  "settings.suggestCardsDesc": "When the cursor is on a link, offer to turn it into a card. On phones, tap the line of the link.",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -418,6 +422,10 @@ var it = {
   "settings.achievementsButton": "Mostra obiettivi",
   "settings.achievementNotices": "Notifiche obiettivi",
   "settings.achievementNoticesDesc": "Mostra una notifica quando raggiungi un obiettivo.",
+  "hover.suggest": "Creare una card?",
+  "hover.dismiss": "Non suggerire per questo link",
+  "settings.suggestCards": "Suggerisci card per i link",
+  "settings.suggestCardsDesc": "Quando il cursore \xE8 su un link, propone di trasformarlo in card. Su telefono, tocca la riga del link.",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -992,6 +1000,7 @@ var DEFAULT_SETTINGS = {
   language: "auto",
   enhanceDefaultPaste: false,
   hoverEnhance: true,
+  suggestCards: true,
   hoverTooltipDurationMs: 1500,
   thumbnailPosition: "right",
   showInMenuItem: true,
@@ -1070,6 +1079,11 @@ var Cards4LinksSettingTab = class extends import_obsidian6.PluginSettingTab {
             name: t("settings.showInMenu"),
             desc: t("settings.showInMenuDesc"),
             control: { key: "showInMenuItem", type: "toggle" }
+          },
+          {
+            name: t("settings.suggestCards"),
+            desc: t("settings.suggestCardsDesc"),
+            control: { key: "suggestCards", type: "toggle" }
           },
           {
             name: t("settings.hoverEnhance"),
@@ -1800,6 +1814,12 @@ function addMissingViews(source, defaultView) {
 
 // src/card-generator.ts
 var MAX_PARALLEL_FETCHES = 5;
+function keepQuoted(content, lineStart) {
+  var _a;
+  const prefix = (_a = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)) == null ? void 0 : _a[0];
+  return prefix ? content.split("\n").join(`
+${prefix}`) : content;
+}
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 var CardGenerator = class {
   constructor(editor, defaultView = "card", cacheImages = false, cacheFolder = "cards4links-cache", cacheLocation = "vault-absolute", app, onCardsCreated) {
@@ -1918,8 +1938,12 @@ var CardGenerator = class {
         }
       }
       const sections = cards.map((card) => this.generateSection(card, view));
+      const { line, ch } = this.editor.getCursor("from");
       this.editor.replaceSelection(
-        "\n```cardlink\n" + joinSections(sections) + "\n```\n"
+        keepQuoted(
+          "\n```cardlink\n" + joinSections(sections) + "\n```\n",
+          this.editor.getLine(line).slice(0, ch)
+        )
       );
       (_a = this.onCardsCreated) == null ? void 0 : _a.call(this, cards.length);
     });
@@ -1933,8 +1957,9 @@ var CardGenerator = class {
       );
       return false;
     }
+    const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     EditorExtensions.applyChanges(this.editor, text, [
-      { start, end: start + placeholder.length, content }
+      { start, end: start + placeholder.length, content: keepQuoted(content, line) }
     ]);
     return true;
   }
@@ -3109,6 +3134,8 @@ var SHOW_DELAY_MS = 150;
 var HIDE_DELAY_MS = 150;
 var POPOVER_MARGIN = 16;
 var POPOVER_OFFSET = 6;
+var SUGGEST_DELAY_MS = 600;
+var SUGGEST_LIFETIME_MS = 8e3;
 var hoverUrlRegex = new RegExp(
   `${linkLineRegex.source}|${lineUrlRegex.source}`,
   "gi"
@@ -3120,7 +3147,12 @@ function payloadRange(doc, payload) {
   const to = Math.max(from, Math.min(line.from + payload.toCh, line.to));
   return { from, to };
 }
-function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
+function findClosedRanges(text) {
+  const properties = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)/.exec(text);
+  const ranges = findCodeRanges(text);
+  return properties ? [{ start: 0, end: properties[0].length }, ...ranges] : ranges;
+}
+function cardPromptExtension(options) {
   return import_view.ViewPlugin.fromClass(
     class HoverEnhancePlugin {
       constructor(view) {
@@ -3132,6 +3164,13 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         this.showTimer = -1;
         this.hideTimer = -1;
         this.shownAt = -1;
+        /** What opened the popover: the pointer does not close a suggestion. */
+        this.isSuggestion = false;
+        this.suggestTimer = -1;
+        /** Link suggested last, not to insist while the cursor stays on it. */
+        this.lastSuggested = "";
+        /** Links refused or already converted in this editor. */
+        this.declined = /* @__PURE__ */ new Set();
         this.lastClientX = -1;
         this.lastClientY = -1;
         this.onScroll = () => {
@@ -3152,27 +3191,59 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
       }
       update(update) {
         this.decorations = this.matcher.updateDeco(update, this.decorations);
-        if (update.docChanged) {
-          this.hardHide();
-          return;
+        if (update.docChanged || update.selectionSet || update.focusChanged) {
+          if (update.docChanged || this.isSuggestion) this.hardHide();
+          this.scheduleSuggestion();
+          if (update.docChanged) return;
         }
         if (!update.geometryChanged || !this.popover) return;
         if (!this.positionPopover(this.popover)) this.hide();
       }
       destroy() {
         this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+        window.clearTimeout(this.suggestTimer);
         this.hardHide();
+      }
+      scheduleSuggestion() {
+        window.clearTimeout(this.suggestTimer);
+        this.suggestTimer = window.setTimeout(() => this.suggest(), SUGGEST_DELAY_MS);
+      }
+      suggest() {
+        const { state, hasFocus } = this.view;
+        if (!options.isSuggestOn() || !hasFocus || !navigator.onLine) return;
+        if (this.popover || !state.selection.main.empty) return;
+        const payload = this.findNearCursor(state.selection.main.head);
+        const key = payload ? `${payload.line} ${payload.url}` : "";
+        if (key === this.lastSuggested) return;
+        this.lastSuggested = key;
+        if (!payload || this.declined.has(payload.url) || isImage(payload.url)) return;
+        this.payload = payload;
+        this.showPopover(true);
+        this.hideTimer = window.setTimeout(() => this.hardHide(), SUGGEST_LIFETIME_MS);
+      }
+      /**
+       * The link the cursor is on. A tap on a link opens it on phones, so there
+       * the closest link of the line will do.
+       */
+      findNearCursor(head) {
+        const exact = this.findPayload(head);
+        if (exact || !import_obsidian14.Platform.isMobile) return exact;
+        const line = this.view.state.doc.lineAt(head);
+        const distance = ({ start, end }) => Math.max(line.from + start - head, head - line.from - end);
+        const [closest] = findLinks(line.text).sort((a, b) => distance(a) - distance(b));
+        return closest ? this.findPayload(line.from + closest.start + 1) : null;
       }
       handleMousemove(event) {
         this.lastClientX = event.clientX;
         this.lastClientY = event.clientY;
-        if (!enabled()) {
-          this.hardHide();
+        if (!options.isHoverOn()) {
+          if (!this.isSuggestion) this.hardHide();
           return;
         }
         const span = this.urlSpanFromEvent(event);
         if (span) {
           if (span !== this.activeSpan) {
+            if (this.isSuggestion) this.hardHide();
             this.activeSpan = span;
             const pos = this.view.posAtCoords({
               x: event.clientX,
@@ -3189,6 +3260,7 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
           }
           return;
         }
+        if (this.isSuggestion) return;
         this.activeSpan = null;
         if (this.popover && this.isOverPopover(event.clientX, event.clientY)) {
           this.cancelHideTimer();
@@ -3197,6 +3269,7 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         this.scheduleHide();
       }
       handleMouseleave() {
+        if (this.isSuggestion) return;
         this.scheduleHide();
       }
       urlSpanFromEvent(event) {
@@ -3218,7 +3291,7 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         const { doc } = this.view.state;
         if (this.codeDoc !== doc) {
           this.codeDoc = doc;
-          this.codeRanges = findCodeRanges(doc.toString());
+          this.codeRanges = findClosedRanges(doc.toString());
         }
         return this.codeRanges.some((r) => pos >= r.start && pos <= r.end);
       }
@@ -3226,7 +3299,8 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         var _a;
         if (this.isInCode(pos)) return null;
         const line = this.view.state.doc.lineAt(pos);
-        const text = this.view.state.doc.sliceString(line.from, line.to);
+        const { text } = line;
+        if (/^[ \t>]*\|/.test(text) || text.includes("[Fetching Data#")) return null;
         for (const match of text.matchAll(linkLineRegex)) {
           const start = (_a = match.index) != null ? _a : 0;
           const end = start + match[0].length;
@@ -3281,15 +3355,15 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
           this.showTimer = -1;
         }
       }
-      showPopover() {
-        if (!this.payload || !this.activeSpan) return;
+      showPopover(isSuggestion = false) {
+        if (!this.payload || !isSuggestion && !this.activeSpan) return;
         this.removePopover();
         const popover = createDiv({ cls: "cards4links-hover-tooltip" });
         const button = popover.createEl("button", {
           cls: "cards4links-hover-convert"
         });
         (0, import_obsidian14.setIcon)(button, "wand-2");
-        button.createSpan({ text: t("hover.convertButton") });
+        button.createSpan({ text: t(isSuggestion ? "hover.suggest" : "hover.convertButton") });
         button.addEventListener("mousedown", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3300,15 +3374,32 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
           this.view.focus();
           const payload = this.payload;
           this.removePopover();
-          if (payload) onConvert(payload);
+          if (!payload) return;
+          this.declined.add(payload.url);
+          options.onConvert(payload);
         });
+        if (isSuggestion) this.addDismiss(popover);
         this.view.dom.appendChild(popover);
         this.popover = popover;
+        this.isSuggestion = isSuggestion;
         if (!this.positionPopover(popover)) {
           this.hardHide();
           return;
         }
         this.shownAt = Date.now();
+      }
+      addDismiss(popover) {
+        const button = popover.createEl("button", {
+          cls: "cards4links-hover-dismiss",
+          attr: { "aria-label": t("hover.dismiss") }
+        });
+        (0, import_obsidian14.setIcon)(button, "x");
+        button.addEventListener("mousedown", (e) => e.preventDefault());
+        button.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (this.payload) this.declined.add(this.payload.url);
+          this.hardHide();
+        });
       }
       positionPopover(popover) {
         const payload = this.payload;
@@ -3370,15 +3461,16 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
         this.payload = null;
         this.activeSpan = null;
         this.shownAt = -1;
+        this.isSuggestion = false;
       }
       graceElapsed() {
-        return this.shownAt < 0 || Date.now() >= this.shownAt + getTooltipDurationMs();
+        return this.shownAt < 0 || Date.now() >= this.shownAt + options.hoverLifetimeMs();
       }
       deferHide() {
         if (this.hideTimer >= 0) return;
         const delay = Math.max(
           0,
-          this.shownAt + getTooltipDurationMs() - Date.now()
+          this.shownAt + options.hoverLifetimeMs() - Date.now()
         );
         this.hideTimer = window.setTimeout(() => {
           this.hideTimer = -1;
@@ -3510,13 +3602,14 @@ var Cards4Links = class extends import_obsidian15.Plugin {
       setLanguage(resolveLang(this.settings.language));
       this.registerCommands();
       this.registerEditorExtension(
-        hoverEnhanceExtension(
-          () => this.settings.hoverEnhance,
-          () => this.settings.hoverTooltipDurationMs,
-          (payload) => {
+        cardPromptExtension({
+          isHoverOn: () => this.settings.hoverEnhance,
+          isSuggestOn: () => this.settings.suggestCards,
+          hoverLifetimeMs: () => this.settings.hoverTooltipDurationMs,
+          onConvert: (payload) => {
             void this.convertHoveredUrl(payload);
           }
-        )
+        })
       );
       this.registerEditorExtension(quietUndoExtension());
       if (!this.settings.welcomeShown) {

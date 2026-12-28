@@ -34,6 +34,7 @@ export interface Cards4LinksSettings {
   language: LanguageSetting;
   enhanceDefaultPaste: boolean;
   hoverEnhance: boolean;
+  suggestCards: boolean;
   hoverTooltipDurationMs: number;
   thumbnailPosition: ThumbnailPosition;
   showInMenuItem: boolean;
@@ -61,6 +62,7 @@ export const DEFAULT_SETTINGS: Cards4LinksSettings = {
   language: "auto",
   enhanceDefaultPaste: false,
   hoverEnhance: true,
+  suggestCards: true,
   hoverTooltipDurationMs: 1500,
   thumbnailPosition: "right",
   showInMenuItem: true,
@@ -146,6 +148,11 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
             name: t("settings.showInMenu"),
             desc: t("settings.showInMenuDesc"),
             control: { key: "showInMenuItem", type: "toggle" },
+          },
+          {
+            name: t("settings.suggestCards"),
+            desc: t("settings.suggestCardsDesc"),
+            control: { key: "suggestCards", type: "toggle" },
           },
           {
             name: t("settings.hoverEnhance"),
