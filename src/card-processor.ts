@@ -34,10 +34,11 @@ function detectContentType(host: string | undefined): ContentType {
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
 
-const REDRAW_WINDOW_MS = 2000;
+/** Long enough to cover an undo as well as the redraw after an edit. */
+const REDRAW_WINDOW_MS = 60000;
 
 /** Carousel position at the latest edit, for the block drawn in its place. */
-let lastEdit: { source: string; slide: number; time: number } | null = null;
+let lastEdit: { sources: string[]; slide: number; time: number } | null = null;
 
 const VIEW_ICONS: Record<CardView, string> = {
   card: "layout-list",
@@ -149,7 +150,7 @@ export class CardProcessor {
     const isRedrawn =
       lastEdit !== null &&
       Date.now() - lastEdit.time < REDRAW_WINDOW_MS &&
-      isSameSource(lastEdit.source, this.source);
+      lastEdit.sources.some((source) => isSameSource(source, this.source));
     this.carousel = drawCarousel(
       el,
       this.sections.length,
@@ -176,8 +177,10 @@ export class CardProcessor {
     this.carousel = null;
   }
 
-  private rememberSlide(source: string, slide = this.carousel?.current()): void {
-    if (slide !== undefined) lastEdit = { source, slide, time: Date.now() };
+  private rememberSlide(newSource: string, slide = this.carousel?.current()): void {
+    if (slide !== undefined) {
+      lastEdit = { sources: [this.source, newSource], slide, time: Date.now() };
+    }
   }
 
   private parseYaml(source: string): LinkMetadata {

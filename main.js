@@ -2421,7 +2421,7 @@ function detectContentType(host) {
   ];
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
-var REDRAW_WINDOW_MS = 2e3;
+var REDRAW_WINDOW_MS = 6e4;
 var lastEdit = null;
 var VIEW_ICONS = {
   card: "layout-list",
@@ -2490,7 +2490,7 @@ var CardProcessor = class {
     }
   }
   renderCarousel(el) {
-    const isRedrawn = lastEdit !== null && Date.now() - lastEdit.time < REDRAW_WINDOW_MS && isSameSource(lastEdit.source, this.source);
+    const isRedrawn = lastEdit !== null && Date.now() - lastEdit.time < REDRAW_WINDOW_MS && lastEdit.sources.some((source) => isSameSource(source, this.source));
     this.carousel = drawCarousel(
       el,
       this.sections.length,
@@ -2515,8 +2515,10 @@ var CardProcessor = class {
     (_a = this.carousel) == null ? void 0 : _a.destroy();
     this.carousel = null;
   }
-  rememberSlide(source, slide = ((_a) => (_a = this.carousel) == null ? void 0 : _a.current())()) {
-    if (slide !== void 0) lastEdit = { source, slide, time: Date.now() };
+  rememberSlide(newSource, slide = ((_a) => (_a = this.carousel) == null ? void 0 : _a.current())()) {
+    if (slide !== void 0) {
+      lastEdit = { sources: [this.source, newSource], slide, time: Date.now() };
+    }
   }
   parseYaml(source) {
     var _a;
@@ -3339,6 +3341,42 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
   );
 }
 
+// src/quiet-undo.ts
+var import_view2 = require("@codemirror/view");
+function isCardUndo(update) {
+  const isHistory = update.transactions.some(
+    (tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo")
+  );
+  if (!isHistory || !update.docChanged) return false;
+  const blocks = findCardBlocks(update.state.doc.toString());
+  const { head } = update.state.selection.main;
+  let isInCards = true;
+  update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
+    const block = blocks.find((b) => from >= b.start && to <= b.end);
+    if (!block || head >= block.start && head <= block.end) isInCards = false;
+  });
+  return isInCards;
+}
+function quietUndoExtension() {
+  const plugin = import_view2.ViewPlugin.fromClass(
+    class {
+      constructor() {
+        this.keepScroll = false;
+      }
+      update(update) {
+        if (update.transactions.length > 0) this.keepScroll = isCardUndo(update);
+      }
+    }
+  );
+  return [
+    plugin,
+    import_view2.EditorView.scrollHandler.of((view) => {
+      var _a, _b;
+      return (_b = (_a = view.plugin(plugin)) == null ? void 0 : _a.keepScroll) != null ? _b : false;
+    })
+  ];
+}
+
 // src/main.ts
 var WELCOME_DELAY_MS = 1500;
 function readUnsavedCard(section) {
@@ -3420,6 +3458,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
           }
         )
       );
+      this.registerEditorExtension(quietUndoExtension());
       if (!this.settings.welcomeShown) {
         window.setTimeout(() => {
           new import_obsidian15.Notice(t("notice.welcome"));

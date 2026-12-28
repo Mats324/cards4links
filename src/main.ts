@@ -43,6 +43,7 @@ import { RaindropSearchModal } from "./raindrop-search-modal";
 import { EditorExtensions, TextChange } from "./editor-extensions";
 import { hoverEnhanceExtension } from "./hover-enhance";
 import type { HoverConvertPayload } from "./hover-enhance";
+import { quietUndoExtension } from "./quiet-undo";
 import { LanguageSetting, resolveLang, setLanguage as applyLang, t } from "./i18n";
 
 const WELCOME_DELAY_MS = 1500;
@@ -91,6 +92,8 @@ export default class Cards4Links extends Plugin {
         }
       )
     );
+
+    this.registerEditorExtension(quietUndoExtension());
 
     if (!this.settings.welcomeShown) {
       window.setTimeout(() => {
