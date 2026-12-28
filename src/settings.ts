@@ -2,7 +2,7 @@ import { App, Notice, PluginSettingTab, SecretComponent, type SettingDefinitionI
 import Cards4Links from "./main";
 import { CacheCleanupModal } from "./cache-cleanup-modal";
 import { ConfirmModal } from "./confirm-modal";
-import { TipsModal } from "./tips-modal";
+import { ACHIEVEMENTS, AchievementsModal } from "./achievements";
 import { LanguageSetting, t } from "./i18n";
 import type { RaindropCollection } from "./raindrop";
 
@@ -48,6 +48,7 @@ export interface Cards4LinksSettings {
   globalCardsCreated: number;
   welcomeShown: boolean;
   milestonesShown: number[];
+  achievementNotices: boolean;
   enableWatchedMigrated: boolean;
   raindropEnabled: boolean;
   /** Name of the secret in Obsidian's storage, never the token itself. */
@@ -74,6 +75,7 @@ export const DEFAULT_SETTINGS: Cards4LinksSettings = {
   globalCardsCreated: 0,
   welcomeShown: false,
   milestonesShown: [],
+  achievementNotices: true,
   enableWatchedMigrated: false,
   raindropEnabled: false,
   raindropSecret: "",
@@ -123,7 +125,12 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
             },
           },
           this.counterSetting(),
-          this.tipsSetting(),
+          this.achievementsSetting(),
+          {
+            name: t("settings.achievementNotices"),
+            desc: t("settings.achievementNoticesDesc"),
+            control: { key: "achievementNotices", type: "toggle" },
+          },
         ],
       },
       {
@@ -287,17 +294,23 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
     ];
   }
 
-  private tipsSetting(): SettingDefinitionRender {
+  private achievementsSetting(): SettingDefinitionRender {
     return {
-      name: t("settings.tips"),
-      desc: t("settings.tipsDesc"),
+      name: t("achievements.title"),
+      desc: t("settings.achievementsDesc"),
       render: (setting) => {
+        const { cardsCreated } = this.plugin.settings;
         setting
-          .setName(t("settings.tips"))
-          .setDesc(t("settings.tipsDesc"))
+          .setName(t("achievements.title"))
+          .setDesc(
+            t("achievements.reached", {
+              count: ACHIEVEMENTS.filter((goal) => cardsCreated >= goal).length,
+              total: ACHIEVEMENTS.length,
+            })
+          )
           .addButton((btn) =>
-            btn.setButtonText(t("settings.tipsButton")).onClick(() => {
-              new TipsModal(this.app, this.plugin.settings.milestonesShown).open();
+            btn.setButtonText(t("settings.achievementsButton")).onClick(() => {
+              new AchievementsModal(this.app, this.plugin.settings.cardsCreated).open();
             })
           );
       },

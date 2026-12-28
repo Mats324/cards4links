@@ -94,13 +94,6 @@ var en = {
   "command.createCarousel": "Create carousel from selected URLs",
   "command.openSettings": "Open plugin settings",
   "notice.welcome": "Cards4Links activated! Paste a URL into a note, or select a URL and press Mod+Shift+E.",
-  "milestone.1": "First card created! \u{1F389} Enable 'Enhance default paste' in settings to convert URLs automatically on paste.",
-  "milestone.3": "3 cards created! Select 2+ URLs and press Mod+Shift+C to build a carousel, or turn it into a grid from the \u22EF menu.",
-  "milestone.5": "5 cards created! \u{1F389} Thanks for using Cards4Links! https://github.com/Mats324/cards4links",
-  "milestone.10": "10 cards created! Try a card theme (light/dark) in settings for a different look.",
-  "milestone.25": "25 cards created! Mark videos and articles as watched or read with the circle on each card.",
-  "milestone.50": "50 cards created! Try the other views from the \u22EF menu: cover, compact and minimal.",
-  "milestone.100": "100 cards created! Turn on 'Cache images locally' to keep card images available offline.",
   "notice.selectTwoUrls": "Cards4Links: select 2+ URLs to create a carousel",
   "notice.noOldCards": "Cards4Links: no old cards found",
   "notice.updatedCards": "Cards4Links: updated {count} card(s)",
@@ -185,9 +178,28 @@ var en = {
   "cache.clearButton": "Clear cache",
   "editor.thumbnail": "Image position",
   "editor.thumbnailDefault": "As in settings",
-  "settings.tips": "Tips",
-  "settings.tipsDesc": "Read again the tips you have received so far.",
-  "settings.tipsButton": "Show tips",
+  "milestone.1": "Turn on 'Enhance default paste' in the settings to convert URLs as you paste them.",
+  "milestone.3": "Select 2 or more URLs and press Ctrl/Cmd+Shift+C to build a carousel, or turn it into a grid from the \u22EF menu.",
+  "milestone.5": "Mark videos and articles as watched or read with the circle on each card.",
+  "milestone.10": "Try the other views from the \u22EF menu: cover, compact and minimal.",
+  "milestone.50": "Choose a light or dark card theme in the settings for a different look.",
+  "milestone.100": "Turn on 'Cache images locally' to keep card images available offline.",
+  "milestone.1000": "Thank you for using Cards4Links so much! Share your ideas: https://github.com/Mats324/cards4links",
+  "achievement.1": "First card",
+  "achievement.3": "Warming up",
+  "achievement.5": "Link collector",
+  "achievement.10": "Double figures",
+  "achievement.50": "Curator",
+  "achievement.100": "Librarian",
+  "achievement.1000": "Living archive",
+  "achievements.title": "Achievements",
+  "achievements.unlocked": "Achievement unlocked: {name}",
+  "achievements.progress": "{count} of {goal} cards",
+  "achievements.reached": "{count} of {total} reached. Each one comes with a tip.",
+  "settings.achievementsDesc": "Goals reached by creating cards, with a tip for each.",
+  "settings.achievementsButton": "Show achievements",
+  "settings.achievementNotices": "Achievement notices",
+  "settings.achievementNoticesDesc": "Show a notice when you reach an achievement.",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -213,7 +225,7 @@ var en = {
   "settings.cardsCreatedDesc": "Number of cards generated with Cards4Links since the last reset: {count}",
   "settings.globalCardsCreated": "Total cards created since install (never reset): {count}",
   "settings.resetCounter": "Reset counter",
-  "settings.resetCounterConfirm": "Reset the card counter? This will also restart the milestone notifications.",
+  "settings.resetCounterConfirm": "Reset the card counter? This will also restart the achievements.",
   "settings.enhancePaste": "Enhance default paste",
   "settings.enhancePasteDesc": "Automatically fetch metadata when pasting a URL with the default paste command",
   "settings.hoverEnhance": "Enhance on hover",
@@ -300,13 +312,6 @@ var it = {
   "command.createCarousel": "Crea carosello dagli URL selezionati",
   "command.openSettings": "Apri le impostazioni del plugin",
   "notice.welcome": "Cards4Links attivato! Incolla un URL in una nota, oppure seleziona un URL e premi Mod+Shift+E.",
-  "milestone.1": "Prima card creata! \u{1F389} Attiva 'Migliora incolla predefinito' nelle impostazioni per convertire automaticamente gli URL in card all'incolla.",
-  "milestone.3": "3 card create! Seleziona 2+ URL e premi Mod+Shift+C per creare un carosello, o trasformalo in griglia dal menu \u22EF.",
-  "milestone.5": "5 card create! \u{1F389} Grazie per usare Cards4Links! https://github.com/Mats324/cards4links",
-  "milestone.10": "10 card create! Prova un tema card (chiaro/scuro) nelle impostazioni per un aspetto diverso.",
-  "milestone.25": "25 card create! Segna video e articoli come visti o letti con il cerchio su ogni card.",
-  "milestone.50": "50 card create! Prova le altre viste dal menu \u22EF: copertina, compatta e minimale.",
-  "milestone.100": "100 card create! Attiva 'Salva immagini localmente' per mantenere le immagini delle card disponibili offline.",
   "notice.selectTwoUrls": "Cards4Links: seleziona 2+ URL per creare un carosello",
   "notice.noOldCards": "Cards4Links: nessuna card datata trovata",
   "notice.updatedCards": "Cards4Links: aggiornate {count} card",
@@ -391,9 +396,28 @@ var it = {
   "cache.clearButton": "Svuota cache",
   "editor.thumbnail": "Posizione immagine",
   "editor.thumbnailDefault": "Come nelle impostazioni",
-  "settings.tips": "Suggerimenti",
-  "settings.tipsDesc": "Rileggi i suggerimenti ricevuti finora.",
-  "settings.tipsButton": "Mostra suggerimenti",
+  "milestone.1": "Attiva 'Migliora incolla predefinito' nelle impostazioni per convertire gli URL mentre li incolli.",
+  "milestone.3": "Seleziona 2 o pi\xF9 URL e premi Ctrl/Cmd+Shift+C per creare un carosello, o trasformalo in griglia dal menu \u22EF.",
+  "milestone.5": "Segna video e articoli come visti o letti con il cerchio su ogni card.",
+  "milestone.10": "Prova le altre viste dal menu \u22EF: copertina, compatta e minimale.",
+  "milestone.50": "Scegli un tema chiaro o scuro per le card nelle impostazioni, per un aspetto diverso.",
+  "milestone.100": "Attiva 'Salva immagini localmente' per avere le immagini delle card anche offline.",
+  "milestone.1000": "Grazie per usare cos\xEC tanto Cards4Links! Condividi le tue idee: https://github.com/Mats324/cards4links",
+  "achievement.1": "Prima card",
+  "achievement.3": "Riscaldamento",
+  "achievement.5": "Collezionista di link",
+  "achievement.10": "Doppia cifra",
+  "achievement.50": "Curatore",
+  "achievement.100": "Bibliotecario",
+  "achievement.1000": "Archivio vivente",
+  "achievements.title": "Obiettivi",
+  "achievements.unlocked": "Obiettivo raggiunto: {name}",
+  "achievements.progress": "{count} card su {goal}",
+  "achievements.reached": "{count} su {total} raggiunti. Ognuno contiene un consiglio.",
+  "settings.achievementsDesc": "Traguardi raggiunti creando card, con un consiglio per ognuno.",
+  "settings.achievementsButton": "Mostra obiettivi",
+  "settings.achievementNotices": "Notifiche obiettivi",
+  "settings.achievementNoticesDesc": "Mostra una notifica quando raggiungi un obiettivo.",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -419,7 +443,7 @@ var it = {
   "settings.cardsCreatedDesc": "Numero di card generate con Cards4Links dall'ultimo reset: {count}",
   "settings.globalCardsCreated": "Card totali create dall'installazione (mai azzerate): {count}",
   "settings.resetCounter": "Azzera contatore",
-  "settings.resetCounterConfirm": "Azzera il contatore delle card? Verranno riattivate anche le notifiche dei traguardi.",
+  "settings.resetCounterConfirm": "Azzera il contatore delle card? Anche gli obiettivi ripartiranno da zero.",
   "settings.enhancePaste": "Migliora incolla predefinito",
   "settings.enhancePasteDesc": "Recupera automaticamente i metadati quando incolli un URL con il comando di incolla predefinito",
   "settings.hoverEnhance": "Migliora al passaggio del mouse",
@@ -897,28 +921,51 @@ var ConfirmModal = class extends import_obsidian4.Modal {
   }
 };
 
-// src/tips-modal.ts
+// src/achievements.ts
 var import_obsidian5 = require("obsidian");
-var CARD_MILESTONES = [
-  { threshold: 1, key: "milestone.1" },
-  { threshold: 3, key: "milestone.3" },
-  { threshold: 5, key: "milestone.5" },
-  { threshold: 10, key: "milestone.10" },
-  { threshold: 25, key: "milestone.25" },
-  { threshold: 50, key: "milestone.50" },
-  { threshold: 100, key: "milestone.100" }
-];
-var TipsModal = class extends import_obsidian5.Modal {
-  constructor(app, milestonesShown) {
+var ACHIEVEMENTS = [1, 3, 5, 10, 50, 100, 1e3];
+function newAchievements(count2, shown) {
+  return ACHIEVEMENTS.filter((goal) => count2 >= goal && !shown.includes(goal));
+}
+function achievementNotice(goal) {
+  const name = t(`achievement.${goal}`);
+  return `\u{1F3C6} ${t("achievements.unlocked", { name })}
+${t(`milestone.${goal}`)}`;
+}
+var AchievementsModal = class extends import_obsidian5.Modal {
+  constructor(app, count2) {
     super(app);
-    this.milestonesShown = milestonesShown;
+    this.count = count2;
   }
   onOpen() {
-    this.titleEl.setText(t("settings.tips"));
-    const list = this.contentEl.createEl("ul");
-    list.createEl("li", { text: t("notice.welcome") });
-    for (const { threshold, key } of CARD_MILESTONES) {
-      if (this.milestonesShown.includes(threshold)) list.createEl("li", { text: t(key) });
+    this.titleEl.setText(t("achievements.title"));
+    const next = ACHIEVEMENTS.find((goal) => this.count < goal);
+    const list = this.contentEl.createEl("ul", { cls: "cards4links-achievements" });
+    for (const goal of ACHIEVEMENTS) {
+      const isReached = this.count >= goal;
+      const row = list.createEl("li", { cls: "cards4links-achievement" });
+      row.classList.toggle("cards4links-achievement-reached", isReached);
+      (0, import_obsidian5.setIcon)(
+        row.createSpan({ cls: "cards4links-achievement-icon" }),
+        isReached ? "trophy" : "lock"
+      );
+      const body = row.createDiv({ cls: "cards4links-achievement-body" });
+      body.createDiv({ cls: "cards4links-achievement-name", text: t(`achievement.${goal}`) });
+      if (isReached) {
+        body.createDiv({ cls: "cards4links-achievement-text", text: t(`milestone.${goal}`) });
+      } else if (goal === next) {
+        body.createEl("progress", {
+          attr: {
+            max: String(goal),
+            value: String(this.count),
+            "aria-label": t("achievements.progress", { count: this.count, goal })
+          }
+        });
+      }
+      row.createDiv({
+        cls: "cards4links-achievement-goal",
+        text: isReached ? String(goal) : `${this.count} / ${goal}`
+      });
     }
   }
   onClose() {
@@ -959,6 +1006,7 @@ var DEFAULT_SETTINGS = {
   globalCardsCreated: 0,
   welcomeShown: false,
   milestonesShown: [],
+  achievementNotices: true,
   enableWatchedMigrated: false,
   raindropEnabled: false,
   raindropSecret: "",
@@ -1001,7 +1049,12 @@ var Cards4LinksSettingTab = class extends import_obsidian6.PluginSettingTab {
             }
           },
           this.counterSetting(),
-          this.tipsSetting()
+          this.achievementsSetting(),
+          {
+            name: t("settings.achievementNotices"),
+            desc: t("settings.achievementNoticesDesc"),
+            control: { key: "achievementNotices", type: "toggle" }
+          }
         ]
       },
       {
@@ -1162,14 +1215,20 @@ var Cards4LinksSettingTab = class extends import_obsidian6.PluginSettingTab {
       }
     ];
   }
-  tipsSetting() {
+  achievementsSetting() {
     return {
-      name: t("settings.tips"),
-      desc: t("settings.tipsDesc"),
+      name: t("achievements.title"),
+      desc: t("settings.achievementsDesc"),
       render: (setting) => {
-        setting.setName(t("settings.tips")).setDesc(t("settings.tipsDesc")).addButton(
-          (btn) => btn.setButtonText(t("settings.tipsButton")).onClick(() => {
-            new TipsModal(this.app, this.plugin.settings.milestonesShown).open();
+        const { cardsCreated } = this.plugin.settings;
+        setting.setName(t("achievements.title")).setDesc(
+          t("achievements.reached", {
+            count: ACHIEVEMENTS.filter((goal) => cardsCreated >= goal).length,
+            total: ACHIEVEMENTS.length
+          })
+        ).addButton(
+          (btn) => btn.setButtonText(t("settings.achievementsButton")).onClick(() => {
+            new AchievementsModal(this.app, this.plugin.settings.cardsCreated).open();
           })
         );
       }
@@ -3379,6 +3438,7 @@ function quietUndoExtension() {
 
 // src/main.ts
 var WELCOME_DELAY_MS = 1500;
+var ACHIEVEMENT_NOTICE_MS = 1e4;
 function readUnsavedCard(section) {
   try {
     const yaml = (0, import_obsidian15.parseYaml)(section);
@@ -3891,11 +3951,12 @@ var Cards4Links = class extends import_obsidian15.Plugin {
   onCardsCreated(count2) {
     this.settings.cardsCreated += count2;
     this.settings.globalCardsCreated += count2;
-    const newTotal = this.settings.cardsCreated;
-    for (const milestone of CARD_MILESTONES) {
-      if (newTotal >= milestone.threshold && !this.settings.milestonesShown.includes(milestone.threshold)) {
-        this.settings.milestonesShown.push(milestone.threshold);
-        new import_obsidian15.Notice(t(milestone.key));
+    const { cardsCreated, milestonesShown, achievementNotices } = this.settings;
+    const reached = newAchievements(cardsCreated, milestonesShown);
+    if (reached.length > 0) {
+      milestonesShown.push(...reached);
+      if (achievementNotices) {
+        new import_obsidian15.Notice(achievementNotice(reached[reached.length - 1]), ACHIEVEMENT_NOTICE_MS);
       }
     }
     void this.saveSettings();

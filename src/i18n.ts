@@ -12,20 +12,6 @@ const en = {
 
   "notice.welcome":
     "Cards4Links activated! Paste a URL into a note, or select a URL and press Mod+Shift+E.",
-  "milestone.1":
-    "First card created! 🎉 Enable 'Enhance default paste' in settings to convert URLs automatically on paste.",
-  "milestone.3":
-    "3 cards created! Select 2+ URLs and press Mod+Shift+C to build a carousel, or turn it into a grid from the ⋯ menu.",
-  "milestone.5":
-    "5 cards created! 🎉 Thanks for using Cards4Links! https://github.com/Mats324/cards4links",
-  "milestone.10":
-    "10 cards created! Try a card theme (light/dark) in settings for a different look.",
-  "milestone.25":
-    "25 cards created! Mark videos and articles as watched or read with the circle on each card.",
-  "milestone.50":
-    "50 cards created! Try the other views from the ⋯ menu: cover, compact and minimal.",
-  "milestone.100":
-    "100 cards created! Turn on 'Cache images locally' to keep card images available offline.",
   "notice.selectTwoUrls": "Cards4Links: select 2+ URLs to create a carousel",
   "notice.noOldCards": "Cards4Links: no old cards found",
   "notice.updatedCards": "Cards4Links: updated {count} card(s)",
@@ -119,9 +105,28 @@ const en = {
   "cache.clearButton": "Clear cache",
   "editor.thumbnail": "Image position",
   "editor.thumbnailDefault": "As in settings",
-  "settings.tips": "Tips",
-  "settings.tipsDesc": "Read again the tips you have received so far.",
-  "settings.tipsButton": "Show tips",
+  "milestone.1": "Turn on 'Enhance default paste' in the settings to convert URLs as you paste them.",
+  "milestone.3": "Select 2 or more URLs and press Ctrl/Cmd+Shift+C to build a carousel, or turn it into a grid from the ⋯ menu.",
+  "milestone.5": "Mark videos and articles as watched or read with the circle on each card.",
+  "milestone.10": "Try the other views from the ⋯ menu: cover, compact and minimal.",
+  "milestone.50": "Choose a light or dark card theme in the settings for a different look.",
+  "milestone.100": "Turn on 'Cache images locally' to keep card images available offline.",
+  "milestone.1000": "Thank you for using Cards4Links so much! Share your ideas: https://github.com/Mats324/cards4links",
+  "achievement.1": "First card",
+  "achievement.3": "Warming up",
+  "achievement.5": "Link collector",
+  "achievement.10": "Double figures",
+  "achievement.50": "Curator",
+  "achievement.100": "Librarian",
+  "achievement.1000": "Living archive",
+  "achievements.title": "Achievements",
+  "achievements.unlocked": "Achievement unlocked: {name}",
+  "achievements.progress": "{count} of {goal} cards",
+  "achievements.reached": "{count} of {total} reached. Each one comes with a tip.",
+  "settings.achievementsDesc": "Goals reached by creating cards, with a tip for each.",
+  "settings.achievementsButton": "Show achievements",
+  "settings.achievementNotices": "Achievement notices",
+  "settings.achievementNoticesDesc": "Show a notice when you reach an achievement.",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -154,7 +159,7 @@ const en = {
     "Total cards created since install (never reset): {count}",
   "settings.resetCounter": "Reset counter",
   "settings.resetCounterConfirm":
-    "Reset the card counter? This will also restart the milestone notifications.",
+    "Reset the card counter? This will also restart the achievements.",
   "settings.enhancePaste": "Enhance default paste",
   "settings.enhancePasteDesc":
     "Automatically fetch metadata when pasting a URL with the default paste command",
@@ -256,20 +261,6 @@ const it: Translations = {
 
   "notice.welcome":
     "Cards4Links attivato! Incolla un URL in una nota, oppure seleziona un URL e premi Mod+Shift+E.",
-  "milestone.1":
-    "Prima card creata! 🎉 Attiva 'Migliora incolla predefinito' nelle impostazioni per convertire automaticamente gli URL in card all'incolla.",
-  "milestone.3":
-    "3 card create! Seleziona 2+ URL e premi Mod+Shift+C per creare un carosello, o trasformalo in griglia dal menu ⋯.",
-  "milestone.5":
-    "5 card create! 🎉 Grazie per usare Cards4Links! https://github.com/Mats324/cards4links",
-  "milestone.10":
-    "10 card create! Prova un tema card (chiaro/scuro) nelle impostazioni per un aspetto diverso.",
-  "milestone.25":
-    "25 card create! Segna video e articoli come visti o letti con il cerchio su ogni card.",
-  "milestone.50":
-    "50 card create! Prova le altre viste dal menu ⋯: copertina, compatta e minimale.",
-  "milestone.100":
-    "100 card create! Attiva 'Salva immagini localmente' per mantenere le immagini delle card disponibili offline.",
   "notice.selectTwoUrls": "Cards4Links: seleziona 2+ URL per creare un carosello",
   "notice.noOldCards": "Cards4Links: nessuna card datata trovata",
   "notice.updatedCards": "Cards4Links: aggiornate {count} card",
@@ -364,9 +355,28 @@ const it: Translations = {
   "cache.clearButton": "Svuota cache",
   "editor.thumbnail": "Posizione immagine",
   "editor.thumbnailDefault": "Come nelle impostazioni",
-  "settings.tips": "Suggerimenti",
-  "settings.tipsDesc": "Rileggi i suggerimenti ricevuti finora.",
-  "settings.tipsButton": "Mostra suggerimenti",
+  "milestone.1": "Attiva 'Migliora incolla predefinito' nelle impostazioni per convertire gli URL mentre li incolli.",
+  "milestone.3": "Seleziona 2 o più URL e premi Ctrl/Cmd+Shift+C per creare un carosello, o trasformalo in griglia dal menu ⋯.",
+  "milestone.5": "Segna video e articoli come visti o letti con il cerchio su ogni card.",
+  "milestone.10": "Prova le altre viste dal menu ⋯: copertina, compatta e minimale.",
+  "milestone.50": "Scegli un tema chiaro o scuro per le card nelle impostazioni, per un aspetto diverso.",
+  "milestone.100": "Attiva 'Salva immagini localmente' per avere le immagini delle card anche offline.",
+  "milestone.1000": "Grazie per usare così tanto Cards4Links! Condividi le tue idee: https://github.com/Mats324/cards4links",
+  "achievement.1": "Prima card",
+  "achievement.3": "Riscaldamento",
+  "achievement.5": "Collezionista di link",
+  "achievement.10": "Doppia cifra",
+  "achievement.50": "Curatore",
+  "achievement.100": "Bibliotecario",
+  "achievement.1000": "Archivio vivente",
+  "achievements.title": "Obiettivi",
+  "achievements.unlocked": "Obiettivo raggiunto: {name}",
+  "achievements.progress": "{count} card su {goal}",
+  "achievements.reached": "{count} su {total} raggiunti. Ognuno contiene un consiglio.",
+  "settings.achievementsDesc": "Traguardi raggiunti creando card, con un consiglio per ognuno.",
+  "settings.achievementsButton": "Mostra obiettivi",
+  "settings.achievementNotices": "Notifiche obiettivi",
+  "settings.achievementNoticesDesc": "Mostra una notifica quando raggiungi un obiettivo.",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -399,7 +409,7 @@ const it: Translations = {
     "Card totali create dall'installazione (mai azzerate): {count}",
   "settings.resetCounter": "Azzera contatore",
   "settings.resetCounterConfirm":
-    "Azzera il contatore delle card? Verranno riattivate anche le notifiche dei traguardi.",
+    "Azzera il contatore delle card? Anche gli obiettivi ripartiranno da zero.",
   "settings.enhancePaste": "Migliora incolla predefinito",
   "settings.enhancePasteDesc":
     "Recupera automaticamente i metadati quando incolli un URL con il comando di incolla predefinito",

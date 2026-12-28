@@ -18,7 +18,7 @@ import { CardGenerator } from "./card-generator";
 import { CardEditModal } from "./card-edit-modal";
 import { CardProcessor, type CardServices } from "./card-processor";
 import { ConfirmModal } from "./confirm-modal";
-import { CARD_MILESTONES } from "./tips-modal";
+import { achievementNotice, newAchievements } from "./achievements";
 import {
   deleteFiles,
   findCacheFolders,
@@ -47,6 +47,7 @@ import { quietUndoExtension } from "./quiet-undo";
 import { LanguageSetting, resolveLang, setLanguage as applyLang, t } from "./i18n";
 
 const WELCOME_DELAY_MS = 1500;
+const ACHIEVEMENT_NOTICE_MS = 10000;
 
 interface AppSettingManager {
   open(): void;
@@ -642,14 +643,13 @@ export default class Cards4Links extends Plugin {
     this.settings.cardsCreated += count;
     this.settings.globalCardsCreated += count;
 
-    const newTotal = this.settings.cardsCreated;
-    for (const milestone of CARD_MILESTONES) {
-      if (
-        newTotal >= milestone.threshold &&
-        !this.settings.milestonesShown.includes(milestone.threshold)
-      ) {
-        this.settings.milestonesShown.push(milestone.threshold);
-        new Notice(t(milestone.key));
+    const { cardsCreated, milestonesShown, achievementNotices } = this.settings;
+    const reached = newAchievements(cardsCreated, milestonesShown);
+    if (reached.length > 0) {
+      milestonesShown.push(...reached);
+      // A carousel can pass several at once: one notice is enough
+      if (achievementNotices) {
+        new Notice(achievementNotice(reached[reached.length - 1]), ACHIEVEMENT_NOTICE_MS);
       }
     }
 

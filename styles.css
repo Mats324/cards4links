@@ -703,3 +703,52 @@
 .cards4links-raindrop-status {
   padding: var(--size-4-2) 0;
 }
+
+/* Achievements */
+.cards4links-achievements {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards4links-achievement {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-3);
+  padding: var(--size-4-2) 0;
+  color: var(--text-muted);
+}
+
+.cards4links-achievement-icon {
+  display: flex;
+  padding-top: var(--size-2-1);
+}
+
+.cards4links-achievement-reached .cards4links-achievement-icon {
+  color: var(--interactive-accent);
+}
+
+.cards4links-achievement-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.cards4links-achievement-body progress {
+  width: 100%;
+  accent-color: var(--interactive-accent);
+}
+
+.cards4links-achievement-reached .cards4links-achievement-name {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.cards4links-achievement-text {
+  font-size: var(--font-ui-smaller);
+  overflow-wrap: anywhere;
+}
+
+.cards4links-achievement-goal {
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
