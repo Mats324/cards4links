@@ -1656,7 +1656,7 @@ function detectContentType(host) {
   ];
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
-var REDRAW_WINDOW_MS = 2e3;
+var REDRAW_WINDOW_MS = 6e4;
 var lastEdit = null;
 var YamlParseError = class extends Error {
   constructor(msg) {
@@ -1776,7 +1776,7 @@ var CardProcessor = class {
     }
   }
   restoreSlide(viewport, track) {
-    if (!lastEdit || Date.now() - lastEdit.time > REDRAW_WINDOW_MS || !isSameSource(lastEdit.source, this.source)) {
+    if (!lastEdit || Date.now() - lastEdit.time > REDRAW_WINDOW_MS || !lastEdit.sources.some((source) => isSameSource(source, this.source))) {
       return;
     }
     const index = Math.min(lastEdit.slide, track.children.length - 1);
@@ -2153,7 +2153,7 @@ var CardProcessor = class {
       const slides = (_a = viewport.firstElementChild) == null ? void 0 : _a.children;
       const width = ((_b = slides == null ? void 0 : slides[0]) == null ? void 0 : _b.getBoundingClientRect().width) || 1;
       const slide = Math.round(viewport.scrollLeft / width);
-      lastEdit = { source: newSource, slide, time: Date.now() };
+      lastEdit = { sources: [this.source, newSource], slide, time: Date.now() };
     }
     if (!this.replaceBlock(this.source, newSource)) return false;
     this.sections = newSections;
@@ -2668,6 +2668,42 @@ function hoverEnhanceExtension(enabled, getTooltipDurationMs, onConvert) {
   );
 }
 
+// src/quiet-undo.ts
+var import_view2 = require("@codemirror/view");
+function isCardUndo(update) {
+  const isHistory = update.transactions.some(
+    (tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo")
+  );
+  if (!isHistory || !update.docChanged) return false;
+  const blocks = findCardBlocks(update.state.doc.toString());
+  const { head } = update.state.selection.main;
+  let isInCards = true;
+  update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
+    const block = blocks.find((b) => from >= b.start && to <= b.end);
+    if (!block || head >= block.start && head <= block.end) isInCards = false;
+  });
+  return isInCards;
+}
+function quietUndoExtension() {
+  const plugin = import_view2.ViewPlugin.fromClass(
+    class {
+      constructor() {
+        this.keepScroll = false;
+      }
+      update(update) {
+        if (update.transactions.length > 0) this.keepScroll = isCardUndo(update);
+      }
+    }
+  );
+  return [
+    plugin,
+    import_view2.EditorView.scrollHandler.of((view) => {
+      var _a, _b;
+      return (_b = (_a = view.plugin(plugin)) == null ? void 0 : _a.keepScroll) != null ? _b : false;
+    })
+  ];
+}
+
 // src/main.ts
 var WELCOME_DELAY_MS = 1500;
 var CARD_MILESTONES = [
@@ -2740,6 +2776,7 @@ var Cards4Links = class extends import_obsidian10.Plugin {
           }
         )
       );
+      this.registerEditorExtension(quietUndoExtension());
       if (!this.settings.welcomeShown) {
         window.setTimeout(() => {
           new import_obsidian10.Notice(t("notice.welcome"));

@@ -49,10 +49,11 @@ function detectContentType(host: string | undefined): ContentType {
   return videoHosts.some((h) => host.includes(h)) ? "video" : "article";
 }
 
-const REDRAW_WINDOW_MS = 2000;
+/** Long enough to cover an undo as well as the redraw after an edit. */
+const REDRAW_WINDOW_MS = 60000;
 
 /** Carousel position at the latest edit, for the block drawn in its place. */
-let lastEdit: { source: string; slide: number; time: number } | null = null;
+let lastEdit: { sources: string[]; slide: number; time: number } | null = null;
 
 class YamlParseError extends Error {
   constructor(msg: string) {
@@ -195,7 +196,7 @@ export class CardProcessor {
     if (
       !lastEdit ||
       Date.now() - lastEdit.time > REDRAW_WINDOW_MS ||
-      !isSameSource(lastEdit.source, this.source)
+      !lastEdit.sources.some((source) => isSameSource(source, this.source))
     ) {
       return;
     }
@@ -629,7 +630,7 @@ export class CardProcessor {
       const slides = viewport.firstElementChild?.children;
       const width = slides?.[0]?.getBoundingClientRect().width || 1;
       const slide = Math.round(viewport.scrollLeft / width);
-      lastEdit = { source: newSource, slide, time: Date.now() };
+      lastEdit = { sources: [this.source, newSource], slide, time: Date.now() };
     }
     if (!this.replaceBlock(this.source, newSource)) return false;
 
