@@ -578,15 +578,19 @@ export default class Cards4Links extends Plugin {
       return null;
     }
     try {
-      return await client.save(
-        card,
-        this.settings.raindropCollection.id,
-        parseTags(this.settings.raindropTags)
-      );
+      return await this.saveCard(client, card);
     } catch (e) {
       new Notice(this.describeRaindropError(e));
       return null;
     }
+  }
+
+  private saveCard(client: RaindropClient, card: RaindropCard): Promise<number> {
+    return client.save(
+      card,
+      this.settings.raindropCollection.id,
+      parseTags(this.settings.raindropTags)
+    );
   }
 
   /** Saves every card of the note that has no Raindrop id yet. */
@@ -603,14 +607,31 @@ export default class Cards4Links extends Plugin {
       return;
     }
 
+    const client = this.getRaindrop();
+    if (!client) {
+      new Notice(t("raindrop.noToken"));
+      return;
+    }
+
     new Notice(t("raindrop.saving", { count: cards.size }));
     const ids = new Map<string, number>();
     // One at a time, to stay within Raindrop's rate limit
+    let refused = 0;
     for (const card of cards.values()) {
-      const id = await this.saveToRaindrop(card);
-      if (id === null) break;
-      ids.set(card.url, id);
+      try {
+        ids.set(card.url, await this.saveCard(client, card));
+      } catch (e) {
+        const message = this.describeRaindropError(e);
+        if (e instanceof RaindropError && e.kind === "failed") {
+          // Only this card: go on with the others
+          refused++;
+          continue;
+        }
+        new Notice(message);
+        break;
+      }
     }
+    if (refused > 0) new Notice(t("raindrop.refused", { count: refused }));
     if (ids.size === 0) return;
 
     // The note may have changed meanwhile: match its current cards by URL

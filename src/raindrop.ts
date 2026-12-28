@@ -3,7 +3,7 @@ import { requestUrl } from "obsidian";
 const API = "https://api.raindrop.io/rest/v1";
 const PAGE_SIZE = 25;
 
-export type RaindropErrorKind = "auth" | "limit" | "failed";
+export type RaindropErrorKind = "auth" | "limit" | "network" | "failed";
 
 export class RaindropError extends Error {
   constructor(
@@ -163,7 +163,7 @@ export class RaindropClient {
         throw: false,
       });
     } catch {
-      throw new RaindropError("failed", "network error");
+      throw new RaindropError("network", "no answer");
     }
 
     const { status } = response;

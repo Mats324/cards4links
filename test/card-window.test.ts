@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setField } from "../src/card-block";
+import { normalizeUrl } from "../src/utils";
 import { FakeApp, FakeEditor, flush, makePlugin, openMenu, renderCard } from "./mocks/fakes";
 import { notices, parseYaml, requestUrl } from "./mocks/obsidian";
 
@@ -294,4 +296,61 @@ it("puts the cursor in the link field of a new card", () => {
   app.editor = new FakeEditor("|");
   makePlugin(app).openCardCreator(app.editor.asEditor());
   expect(document.activeElement).toBe(modal().root.querySelector("input"));
+});
+
+describe("a page that answers late", () => {
+  async function open(marked: string) {
+    let answer = (_: unknown) => {};
+    requestUrl.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const app = new FakeApp();
+    app.editor = new FakeEditor(marked);
+    makePlugin(app).openCardCreator(app.editor.asEditor());
+    await flush();
+    const reply = async () => {
+      answer({ status: 200, text: PAGE });
+      await flush();
+    };
+    return { editor: app.editor, reply, m: modal() };
+  }
+
+  it("does not replace what was typed meanwhile", async () => {
+    const { m, reply } = await open("https://example.com/|a");
+    m.type(1, "Mine");
+    await reply();
+    expect(m.values().slice(1, 3)).toEqual(["Mine", "About: this # page"]);
+  });
+
+  it("is ignored once the link has changed", async () => {
+    const { m, reply } = await open("https://example.com/|a");
+    m.type(0, "https://other.org");
+    await reply();
+    expect(m.values()).toEqual(["https://other.org", "", "", ""]);
+  });
+
+  it("creates nothing after Cancel", async () => {
+    const { m, reply, editor } = await open("|");
+    m.type(0, "https://example.com/a");
+    await m.press("Create");
+    await m.press("Cancel");
+    await reply();
+    expect(editor.text).toBe("");
+  });
+});
+
+it("removes all the paragraphs of a value it replaces", () => {
+  const section = "url: u\ndescription: |\n  one\n\n  two\n\nview: card";
+  expect(setField(section, "description", "new")).toBe(
+    'url: u\ndescription: "new"\n\nview: card'
+  );
+});
+
+it.each([
+  ["www.site.com:8080/a", "https://www.site.com:8080/a"],
+  ["localhost:3000", "https://localhost:3000"],
+  ["site.com/a:80", "https://site.com/a:80"],
+  ["tel:12345", "tel:12345"],
+  ["obsidian://open", "obsidian://open"],
+  ["HTTP://site.com:80", "HTTP://site.com:80"],
+])("completes the address %s", (written, url) => {
+  expect(normalizeUrl(written)).toBe(url);
 });

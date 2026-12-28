@@ -202,3 +202,14 @@ describe("suggestion for a copied link", () => {
     view.destroy();
   });
 });
+
+it("a pointer timer already running does not close a suggestion", () => {
+  const { view } = setup(`${URL_TEXT}\nend`, true);
+  vi.spyOn(view, "hasFocus", "get").mockReturnValue(true);
+  view.dispatch({ selection: { anchor: 3 } });
+  vi.advanceTimersByTime(550);
+  view.contentDOM.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  vi.advanceTimersByTime(1000);
+  expect(view.dom.querySelector(".cards4links-hover-convert")).not.toBeNull();
+  view.destroy();
+});

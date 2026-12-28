@@ -138,7 +138,7 @@ describe("saving one card", () => {
   it.each([
     [401, "token"],
     [429, "Too many"],
-    [500, "Couldn't reach"],
+    [500, "refused the request"],
   ])("reports status %i and leaves the note alone", async (code, message) => {
     status = code;
     const { app, save } = await setup(card("aaa"));
@@ -296,4 +296,15 @@ it("lists nested collections with their parent", async () => {
 
 it("reads the tag list", () => {
   expect(parseTags(" a, #b ,, a b,a")).toEqual(["a", "b", "a b"]);
+});
+
+it("goes on with the note when Raindrop refuses one card", async () => {
+  const answer = requestUrl.getMockImplementation()!;
+  requestUrl.mockImplementation(async (r: Request) =>
+    r.body?.includes("bbb.com") ? { status: 400 } : answer(r)
+  );
+  const app = appWith(["aaa", "bbb", "ccc"].map((n) => fenced(card(n))).join("\n"));
+  await makePlugin(app, enabled).saveNoteToRaindrop(app.editor!.asEditor());
+  expect(readCards(app.editor!.text).map((c) => c.raindrop)).toEqual([100, undefined, 101]);
+  expect(notices.join()).toContain("refused 1 card");
 });

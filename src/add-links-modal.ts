@@ -5,11 +5,15 @@ import { findLinks, LinkMatch } from "./utils";
 export class AddLinksModal extends Modal {
   private input!: TextAreaComponent;
   private addButton!: ButtonComponent;
+  private isClosed = false;
 
   constructor(
     app: App,
     /** Adds the links and returns those that could not be added. */
-    private addLinks: (links: LinkMatch[]) => Promise<LinkMatch[]>
+    private addLinks: (
+      links: LinkMatch[],
+      isCancelled: () => boolean
+    ) => Promise<LinkMatch[]>
   ) {
     super(app);
   }
@@ -55,12 +59,13 @@ export class AddLinksModal extends Modal {
     this.addButton.setDisabled(true).setButtonText(t("ui.adding"));
     let remaining = links;
     try {
-      remaining = await this.addLinks(links);
+      remaining = await this.addLinks(links, () => this.isClosed);
     } catch (e) {
       console.error("Cards4Links: failed to add links", e);
       new Notice(t("notice.errorUpdatingCard"));
     }
 
+    if (this.isClosed) return;
     if (remaining.length === 0) {
       this.close();
       return;
@@ -71,6 +76,7 @@ export class AddLinksModal extends Modal {
   }
 
   onClose(): void {
+    this.isClosed = true;
     this.contentEl.empty();
   }
 }

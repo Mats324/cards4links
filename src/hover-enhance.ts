@@ -139,6 +139,8 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
 
       private showSuggestion(payload: HoverConvertPayload, label?: string): void {
         this.payload = payload;
+        // A timer left by the pointer would close it at once
+        this.clearTimers();
         this.showPopover(true, label);
         this.hideTimer = window.setTimeout(() => this.hardHide(), SUGGEST_LIFETIME_MS);
       }
@@ -201,7 +203,7 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
               return;
             }
             this.prepareShow();
-          } else {
+          } else if (!this.isSuggestion) {
             this.cancelHideTimer();
           }
           return;

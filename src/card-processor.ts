@@ -5,13 +5,15 @@ import { Carousel, drawCarousel } from "./carousel";
 import type { ThumbnailPosition, CardView, CardTheme } from "./settings";
 import { CardDraft, CardEditModal } from "./card-edit-modal";
 import { CardLook, drawCard, hostOf } from "./card-view";
-import { EditorExtensions } from "./editor-extensions";
+import { EditorExtensions, TextChange } from "./editor-extensions";
 import { AddLinksModal } from "./add-links-modal";
 import type { FetchedCards } from "./card-generator";
 import type { RaindropCard } from "./raindrop";
 import type { LinkMatch } from "./utils";
 import {
   appendSections,
+  blockToDelete,
+  CardBlock,
   findRenderedBlock,
   CardField,
   dedent,
@@ -357,16 +359,19 @@ export class CardProcessor {
     }
     if (services) {
       add(t(isGroup ? "menu.addLinks" : "aria.turnIntoCarousel"), "plus", () => {
-        new AddLinksModal(this.app, (links) => this.addLinks(services, links)).open();
+        new AddLinksModal(this.app, (links, isCancelled) =>
+          this.addLinks(services, links, isCancelled)
+        ).open();
       });
     }
     if (isGroup) {
-      add(t("menu.removeCard"), "trash-2", () => {
+      add(t("menu.removeCard"), "circle-minus", () => {
         const { defaultView } = this.options;
         const single = isSingleView(defaultView) ? defaultView : "card";
         this.writeSections(removeSection(this.sections, index, single));
       });
     }
+    add(t(isGroup ? "menu.deleteGroup" : "menu.deleteCard"), "trash-2", () => this.deleteBlock());
 
     const rect = button.getBoundingClientRect();
     menu.showAtPosition(
@@ -448,9 +453,11 @@ export class CardProcessor {
   /** Returns the links still to be added: the ones that failed. */
   private async addLinks(
     services: CardServices,
-    links: LinkMatch[]
+    links: LinkMatch[],
+    isCancelled: () => boolean
   ): Promise<LinkMatch[]> {
     const { sections, failed } = await services.fetch(links);
+    if (isCancelled()) return links;
     if (sections.length > 0) {
       if (!this.writeSections(appendSections(this.sections, sections), this.sections.length)) return links;
       services.onCreated(sections.length);
@@ -487,6 +494,27 @@ export class CardProcessor {
   }
 
   private replaceBlock(oldSource: string, newSource: string): boolean {
+    return this.changeBlock(oldSource, (_, block) => ({
+      start: block.start,
+      end: block.end,
+      content: formatCardBlock(block, newSource),
+    }));
+  }
+
+  /** Deletes the whole block, single card or group. */
+  private deleteBlock(): void {
+    const isDeleted = this.changeBlock(this.source, (text, block) => ({
+      ...blockToDelete(text, block),
+      content: "",
+    }));
+    if (isDeleted) new Notice(t("notice.deleted"));
+  }
+
+  /** Finds this block in the note and applies a change; false when it can't. */
+  private changeBlock(
+    source: string,
+    getChange: (text: string, block: CardBlock) => TextChange
+  ): boolean {
     const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!markdownView) {
       new Notice(t("notice.cannotEditReading"));
@@ -496,20 +524,14 @@ export class CardProcessor {
     if (!editor) return false;
 
     const text = editor.getValue();
-    const block = findRenderedBlock(text, oldSource, this.getSection());
+    const block = findRenderedBlock(text, source, this.getSection());
     if (!block) {
       new Notice(t("notice.errorUpdatingCard"));
       return false;
     }
 
     try {
-      EditorExtensions.applyChanges(editor, text, [
-        {
-          start: block.start,
-          end: block.end,
-          content: formatCardBlock(block, newSource),
-        },
-      ]);
+      EditorExtensions.applyChanges(editor, text, [getChange(text, block)]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
       new Notice(t("notice.errorUpdatingCard"));

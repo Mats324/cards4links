@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findCardBlocks, splitSections } from "../src/card-block";
+import { blockToDelete, findCardBlocks, splitSections } from "../src/card-block";
 import type { Cards4LinksSettings } from "../src/settings";
 import { FakeApp, FakeEditor, flush, openMenu, renderCard } from "./mocks/fakes";
 import { notices, parseYaml, requestUrl } from "./mocks/obsidian";
@@ -149,4 +149,50 @@ describe("grid", () => {
     await add("https://ccc.com");
     expect(cards().map((c) => c.split(" ")[1])).toEqual(["grid", "grid", "grid"]);
   });
+});
+
+describe("deleting", () => {
+  const one = card("aaa", "card");
+
+  it.each(["", "> "])("a single card, with no gap left, prefix %j", async (prefix) => {
+    const { app, choose } = await setup([one], prefix);
+    choose("Delete card");
+    expect(app.editor!.text).toBe("before\nafter");
+    expect(notices.at(-1)).toContain("Undo");
+  });
+
+  it("a whole group", async () => {
+    const { app, choose } = await setup(["aaa", "bbb"].map((n) => card(n, "grid")));
+    choose("Delete the whole group", 1);
+    expect(app.editor!.text).toBe("before\nafter");
+  });
+
+  it.each([
+    ["x\n\n#\n\ny", "x\n\ny"],
+    ["#\n\ny", "y"],
+    ["x\n\n#", "x\n\n"],
+    ["#", ""],
+    ["- a\n- #\n- b", "- a\n- \n- b"],
+    ["> [!note]\n> #\n>\n> y", "> [!note]\n>\n> y"],
+  ])("leaves %j tidy", (note, expected) => {
+    const text = note.replace("#", "```cardlink\nurl: u\n```");
+    const { start, end } = blockToDelete(text, findCardBlocks(text)[0]);
+    expect(text.slice(0, start) + text.slice(end)).toBe(expected);
+  });
+});
+
+it("adds nothing when the window is closed while loading", async () => {
+  const { app, choose, plugin } = await setup([card("aaa", "card")]);
+  const before = app.editor!.text;
+  let answer = (_: unknown) => {};
+  requestUrl.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  choose("Add links and turn into a carousel");
+  document.querySelector("textarea")!.value = "https://bbb.com";
+  const [submit, cancel] = document.querySelectorAll("button");
+  submit.click();
+  cancel.click();
+  answer({ status: 200, text: "<title>Late</title>" });
+  await flush();
+  expect(app.editor!.text).toBe(before);
+  expect(plugin.settings.cardsCreated).toBe(0);
 });

@@ -47,7 +47,7 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
 
 ### Specific Features
 - **Edit Button** — Change title, description, image or link of any card
-- **More Menu (⋯)** — Change view, copy the link, refresh the image, add links, remove a card from a group
+- **More Menu (⋯)** — Change view, copy the link, refresh the image, add links, remove a card from a group, delete a card or a whole group
 - **Custom Thumbnails** — Display on the right, left, or hide entirely
 - **Quick Settings** — `Ctrl+Shift+,` to open plugin settings directly
 

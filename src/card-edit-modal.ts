@@ -39,6 +39,7 @@ export class CardEditModal extends Modal {
   private saveButton!: ButtonComponent;
   /** URL the current icon belongs to. */
   private faviconUrl: string;
+  private isClosed = false;
 
   constructor(
     app: App,
@@ -116,7 +117,8 @@ export class CardEditModal extends Modal {
 
     this.drawPreview();
     if (!options.isNew) return;
-    if (this.card.url) void this.fetchDetails(true);
+    // Only empty fields: the user may start typing before the page answers
+    if (this.card.url) void this.fetchDetails(false);
     // Phones do not focus the first field by themselves
     else this.inputs.get("url")?.inputEl.focus();
   }
@@ -200,9 +202,13 @@ export class CardEditModal extends Modal {
     const url = this.readUrl();
     if (!url) return;
 
+    const asked = this.card.url;
     this.fetchButton.setDisabled(true).setButtonText(t("editor.fetching"));
     const details = await this.options.fetch(url);
+    if (this.isClosed) return;
     this.fetchButton.setDisabled(false).setButtonText(t("editor.fetch"));
+    // The answer is about another page if the link was changed meanwhile
+    if (this.card.url !== asked) return;
     if (!details) {
       new Notice(t("notice.fetchFailed"));
       return;
@@ -215,7 +221,7 @@ export class CardEditModal extends Modal {
       this.inputs.get(field)?.setValue(value);
     }
     this.card.favicon = details.favicon;
-    this.faviconUrl = this.card.url;
+    this.faviconUrl = asked;
     this.drawPreview();
   }
 
@@ -226,6 +232,8 @@ export class CardEditModal extends Modal {
     this.saveButton.setDisabled(true);
     try {
       if (!this.card.title) await this.fetchDetails(false);
+      // Cancelled while reading the page: nothing to write
+      if (this.isClosed) return;
       const saved = await this.options.save(
         {
           ...this.card,
@@ -245,6 +253,7 @@ export class CardEditModal extends Modal {
   }
 
   onClose(): void {
+    this.isClosed = true;
     this.contentEl.empty();
   }
 }

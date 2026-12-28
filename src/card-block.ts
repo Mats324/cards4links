@@ -136,6 +136,28 @@ export function findRenderedBlock(
   return blocks.reduce((best, b) => (distance(b) < distance(best) ? b : best));
 }
 
+/** What to cut to delete a block, without leaving a gap where it was. */
+export function blockToDelete(
+  text: string,
+  block: CardBlock
+): { start: number; end: number } {
+  const lineStart = text.lastIndexOf("\n", block.start - 1) + 1;
+  // On the line of a list marker or of other text, only the block goes
+  if (!/^[ \t>]*$/.test(text.slice(lineStart, block.start))) {
+    return { start: block.start, end: block.end };
+  }
+
+  const isBlank = (line: string) => /^[ \t>]*$/.test(line);
+  const before = text.slice(0, lineStart).split("\n");
+  const [, next, ...rest] = text.slice(block.end).split("\n");
+  let end = next === undefined ? block.end : block.end + 1;
+  // The empty lines above and below would become two in a row
+  if (next !== undefined && isBlank(next) && rest.length > 0 && isBlank(before[before.length - 2] ?? "")) {
+    end += next.length + 1;
+  }
+  return { start: lineStart, end };
+}
+
 /** Builds the text that replaces a block between its `start` and `end`. */
 export function formatCardBlock(block: CardBlock, source: string): string {
   const body = source
@@ -206,7 +228,10 @@ export function setField(
   } else {
     // A value can go on over the following, indented lines
     let end = start + 1;
-    while (end < lines.length && /^[ \t]+\S/.test(lines[end])) end++;
+    for (let i = end; i < lines.length && /^(?:[ \t]|$)/.test(lines[i]); i++) {
+      // Blank lines belong to it only when more text follows
+      if (lines[i].trim()) end = i + 1;
+    }
     lines.splice(start, end - start, ...newLines);
   }
 

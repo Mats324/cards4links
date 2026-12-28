@@ -38,3 +38,15 @@ it("leaves every other scroll to Obsidian", () => {
   expect(isKept("true", "watched")).toBe(false);
   expect(isKept("true", "first", "input.type")).toBe(false);
 });
+
+it("stays still when undoing the deletion of a card", () => {
+  const block = "```cardlink\nurl: https://a.com\n```\n";
+  const view = new EditorView({
+    state: EditorState.create({ doc: "first\n\nlast", extensions: quietUndoExtension() }),
+  });
+  view.dispatch({ changes: { from: 7, insert: `${block}\n` }, userEvent: "undo" });
+  const options = { x: "nearest", y: "nearest", xMargin: 5, yMargin: 5 } as const;
+  const [handler] = view.state.facet(EditorView.scrollHandler);
+  expect(handler(view, view.state.selection.main, options)).toBe(true);
+  view.destroy();
+});

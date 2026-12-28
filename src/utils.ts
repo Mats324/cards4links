@@ -57,7 +57,10 @@ export async function mapLimit<T, R>(
 
 /** Adds https:// to addresses without a scheme, such as `www.` ones. */
 export function normalizeUrl(url: string): string {
-  return /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `https://${url}`;
+  // "site.com:8080" is a host with its port, not a scheme; "tel:123" is one
+  const hasPort = /^(?!tel:|sms:)[\w.-]+:\d{1,5}(?:[/?#]|$)/i.test(url);
+  const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(url) && !hasPort;
+  return hasScheme ? url : `https://${url}`;
 }
 
 export interface LinkMatch {

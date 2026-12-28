@@ -13,7 +13,11 @@ function isCardUndo(update: ViewUpdate): boolean {
   const { head } = update.state.selection.main;
   let isInCards = true;
   update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
-    const block = blocks.find((b) => from >= b.start && to <= b.end);
+    // Undoing a deletion also brings back the line breaks around the block
+    const changed = update.state.sliceDoc(from, to);
+    const start = from + (/^[\s>]*/.exec(changed)?.[0].length ?? 0);
+    const end = Math.max(start, from + changed.replace(/[\s>]+$/, "").length);
+    const block = blocks.find((b) => start >= b.start && end <= b.end);
     if (!block || (head >= block.start && head <= block.end)) isInCards = false;
   });
   return isInCards;

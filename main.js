@@ -131,7 +131,7 @@ var en = {
   "raindrop.collectionsLoaded": "Cards4Links: {count} collection(s) loaded",
   "raindrop.error.auth": "Raindrop rejected the token. Check it in the plugin settings.",
   "raindrop.error.limit": "Too many requests to Raindrop. Wait a minute and try again.",
-  "raindrop.error.failed": "Couldn't reach Raindrop. Try again later.",
+  "raindrop.error.failed": "Raindrop refused the request. Check the card and the collection in settings.",
   "raindrop.searchTitle": "Insert from Raindrop",
   "raindrop.searchPlaceholder": "Search your bookmarks",
   "raindrop.searching": "Searching...",
@@ -209,6 +209,11 @@ var en = {
   "settings.suggestCopied": "Suggest cards for copied links",
   "settings.suggestCopiedDesc": "After you copy a link, offer a card when the cursor is on an empty line. The clipboard is read on this device only, to look for a link; nothing is stored or sent.",
   "notice.noCardHere": "Cards4Links: a card can't go inside code, a table or the note properties",
+  "menu.deleteCard": "Delete card",
+  "menu.deleteGroup": "Delete the whole group",
+  "notice.deleted": "Cards4Links: deleted. Undo to bring it back.",
+  "raindrop.refused": "Cards4Links: Raindrop refused {count} card(s)",
+  "raindrop.error.network": "Couldn't reach Raindrop. Try again later.",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -358,7 +363,7 @@ var it = {
   "raindrop.collectionsLoaded": "Cards4Links: {count} raccolte caricate",
   "raindrop.error.auth": "Raindrop ha rifiutato il token. Controllalo nelle impostazioni del plugin.",
   "raindrop.error.limit": "Troppe richieste a Raindrop. Aspetta un minuto e riprova.",
-  "raindrop.error.failed": "Impossibile contattare Raindrop. Riprova pi\xF9 tardi.",
+  "raindrop.error.failed": "Raindrop ha rifiutato la richiesta. Controlla la card e la raccolta nelle impostazioni.",
   "raindrop.searchTitle": "Inserisci da Raindrop",
   "raindrop.searchPlaceholder": "Cerca tra i tuoi segnalibri",
   "raindrop.searching": "Ricerca in corso...",
@@ -436,6 +441,11 @@ var it = {
   "settings.suggestCopied": "Suggerisci card per i link copiati",
   "settings.suggestCopiedDesc": "Dopo aver copiato un link, propone una card quando il cursore \xE8 su una riga vuota. Gli appunti vengono letti solo su questo dispositivo, per cercare un link: nulla viene salvato o inviato.",
   "notice.noCardHere": "Cards4Links: una card non pu\xF2 stare in un blocco di codice, in una tabella o nelle propriet\xE0 della nota",
+  "menu.deleteCard": "Elimina card",
+  "menu.deleteGroup": "Elimina tutto il gruppo",
+  "notice.deleted": "Cards4Links: eliminata. Usa Annulla per ripristinarla.",
+  "raindrop.refused": "Cards4Links: Raindrop ha rifiutato {count} card",
+  "raindrop.error.network": "Impossibile contattare Raindrop. Riprova pi\xF9 tardi.",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -1567,7 +1577,9 @@ function mapLimit(items, limit, run) {
   });
 }
 function normalizeUrl(url) {
-  return /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `https://${url}`;
+  const hasPort = /^(?!tel:|sms:)[\w.-]+:\d{1,5}(?:[/?#]|$)/i.test(url);
+  const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(url) && !hasPort;
+  return hasScheme ? url : `https://${url}`;
 }
 var count = (text, char) => text.split(char).length - 1;
 function trimUrl(raw) {
@@ -1794,6 +1806,21 @@ function findRenderedBlock(text, source, section) {
   };
   return blocks.reduce((best, b) => distance(b) < distance(best) ? b : best);
 }
+function blockToDelete(text, block) {
+  var _a;
+  const lineStart = text.lastIndexOf("\n", block.start - 1) + 1;
+  if (!/^[ \t>]*$/.test(text.slice(lineStart, block.start))) {
+    return { start: block.start, end: block.end };
+  }
+  const isBlank = (line) => /^[ \t>]*$/.test(line);
+  const before = text.slice(0, lineStart).split("\n");
+  const [, next, ...rest] = text.slice(block.end).split("\n");
+  let end = next === void 0 ? block.end : block.end + 1;
+  if (next !== void 0 && isBlank(next) && rest.length > 0 && isBlank((_a = before[before.length - 2]) != null ? _a : "")) {
+    end += next.length + 1;
+  }
+  return { start: lineStart, end };
+}
 function formatCardBlock(block, source) {
   const body = source.trimEnd().split("\n").map((line) => block.prefix + line);
   return [`${block.fence}cardlink`, ...body, block.prefix + block.fence].join("\n");
@@ -1828,7 +1855,9 @@ function setField(section, field, value) {
     lines.push(...newLines);
   } else {
     let end = start + 1;
-    while (end < lines.length && /^[ \t]+\S/.test(lines[end])) end++;
+    for (let i = end; i < lines.length && /^(?:[ \t]|$)/.test(lines[i]); i++) {
+      if (lines[i].trim()) end = i + 1;
+    }
     lines.splice(start, end - start, ...newLines);
   }
   return (field === "image" ? lines.filter((line) => !line.startsWith("imageLocal:")) : lines).join("\n");
@@ -2153,6 +2182,7 @@ var CardEditModal = class extends import_obsidian8.Modal {
     super(app);
     this.options = options;
     this.inputs = /* @__PURE__ */ new Map();
+    this.isClosed = false;
     this.card = __spreadValues({}, options.card);
     this.look = __spreadValues({}, options.look);
     this.faviconUrl = this.card.url;
@@ -2219,7 +2249,7 @@ var CardEditModal = class extends import_obsidian8.Modal {
     });
     this.drawPreview();
     if (!options.isNew) return;
-    if (this.card.url) void this.fetchDetails(true);
+    if (this.card.url) void this.fetchDetails(false);
     else (_a = this.inputs.get("url")) == null ? void 0 : _a.inputEl.focus();
   }
   addField(parent, field, name, desc) {
@@ -2292,9 +2322,12 @@ var CardEditModal = class extends import_obsidian8.Modal {
       var _a;
       const url = this.readUrl();
       if (!url) return;
+      const asked = this.card.url;
       this.fetchButton.setDisabled(true).setButtonText(t("editor.fetching"));
       const details = yield this.options.fetch(url);
+      if (this.isClosed) return;
       this.fetchButton.setDisabled(false).setButtonText(t("editor.fetch"));
+      if (this.card.url !== asked) return;
       if (!details) {
         new import_obsidian8.Notice(t("notice.fetchFailed"));
         return;
@@ -2306,7 +2339,7 @@ var CardEditModal = class extends import_obsidian8.Modal {
         (_a = this.inputs.get(field)) == null ? void 0 : _a.setValue(value);
       }
       this.card.favicon = details.favicon;
-      this.faviconUrl = this.card.url;
+      this.faviconUrl = asked;
       this.drawPreview();
     });
   }
@@ -2317,6 +2350,7 @@ var CardEditModal = class extends import_obsidian8.Modal {
       this.saveButton.setDisabled(true);
       try {
         if (!this.card.title) yield this.fetchDetails(false);
+        if (this.isClosed) return;
         const saved = yield this.options.save(
           __spreadProps(__spreadValues({}, this.card), {
             url,
@@ -2335,6 +2369,7 @@ var CardEditModal = class extends import_obsidian8.Modal {
     });
   }
   onClose() {
+    this.isClosed = true;
     this.contentEl.empty();
   }
 };
@@ -2493,6 +2528,7 @@ var AddLinksModal = class extends import_obsidian10.Modal {
   constructor(app, addLinks) {
     super(app);
     this.addLinks = addLinks;
+    this.isClosed = false;
   }
   onOpen() {
     const { contentEl } = this;
@@ -2527,11 +2563,12 @@ var AddLinksModal = class extends import_obsidian10.Modal {
       this.addButton.setDisabled(true).setButtonText(t("ui.adding"));
       let remaining = links;
       try {
-        remaining = yield this.addLinks(links);
+        remaining = yield this.addLinks(links, () => this.isClosed);
       } catch (e) {
         console.error("Cards4Links: failed to add links", e);
         new import_obsidian10.Notice(t("notice.errorUpdatingCard"));
       }
+      if (this.isClosed) return;
       if (remaining.length === 0) {
         this.close();
         return;
@@ -2541,6 +2578,7 @@ var AddLinksModal = class extends import_obsidian10.Modal {
     });
   }
   onClose() {
+    this.isClosed = true;
     this.contentEl.empty();
   }
 };
@@ -2796,16 +2834,20 @@ var CardProcessor = class {
     }
     if (services) {
       add(t(isGroup ? "menu.addLinks" : "aria.turnIntoCarousel"), "plus", () => {
-        new AddLinksModal(this.app, (links) => this.addLinks(services, links)).open();
+        new AddLinksModal(
+          this.app,
+          (links, isCancelled) => this.addLinks(services, links, isCancelled)
+        ).open();
       });
     }
     if (isGroup) {
-      add(t("menu.removeCard"), "trash-2", () => {
+      add(t("menu.removeCard"), "circle-minus", () => {
         const { defaultView } = this.options;
         const single = isSingleView(defaultView) ? defaultView : "card";
         this.writeSections(removeSection(this.sections, index, single));
       });
     }
+    add(t(isGroup ? "menu.deleteGroup" : "menu.deleteCard"), "trash-2", () => this.deleteBlock());
     const rect = button.getBoundingClientRect();
     menu.showAtPosition(
       { x: rect.right, y: rect.bottom, left: true },
@@ -2872,9 +2914,10 @@ var CardProcessor = class {
     }).open();
   }
   /** Returns the links still to be added: the ones that failed. */
-  addLinks(services, links) {
+  addLinks(services, links, isCancelled) {
     return __async(this, null, function* () {
       const { sections, failed } = yield services.fetch(links);
+      if (isCancelled()) return links;
       if (sections.length > 0) {
         if (!this.writeSections(appendSections(this.sections, sections), this.sections.length)) return links;
         services.onCreated(sections.length);
@@ -2901,6 +2944,21 @@ var CardProcessor = class {
     return true;
   }
   replaceBlock(oldSource, newSource) {
+    return this.changeBlock(oldSource, (_, block) => ({
+      start: block.start,
+      end: block.end,
+      content: formatCardBlock(block, newSource)
+    }));
+  }
+  /** Deletes the whole block, single card or group. */
+  deleteBlock() {
+    const isDeleted = this.changeBlock(this.source, (text, block) => __spreadProps(__spreadValues({}, blockToDelete(text, block)), {
+      content: ""
+    }));
+    if (isDeleted) new import_obsidian11.Notice(t("notice.deleted"));
+  }
+  /** Finds this block in the note and applies a change; false when it can't. */
+  changeBlock(source, getChange) {
     const markdownView = this.app.workspace.getActiveViewOfType(import_obsidian11.MarkdownView);
     if (!markdownView) {
       new import_obsidian11.Notice(t("notice.cannotEditReading"));
@@ -2909,19 +2967,13 @@ var CardProcessor = class {
     const editor = markdownView.editor;
     if (!editor) return false;
     const text = editor.getValue();
-    const block = findRenderedBlock(text, oldSource, this.getSection());
+    const block = findRenderedBlock(text, source, this.getSection());
     if (!block) {
       new import_obsidian11.Notice(t("notice.errorUpdatingCard"));
       return false;
     }
     try {
-      EditorExtensions.applyChanges(editor, text, [
-        {
-          start: block.start,
-          end: block.end,
-          content: formatCardBlock(block, newSource)
-        }
-      ]);
+      EditorExtensions.applyChanges(editor, text, [getChange(text, block)]);
     } catch (e) {
       console.error("Cards4Links: failed to update code block", e);
       new import_obsidian11.Notice(t("notice.errorUpdatingCard"));
@@ -3086,7 +3138,7 @@ var RaindropClient = class {
           throw: false
         });
       } catch (e) {
-        throw new RaindropError("failed", "network error");
+        throw new RaindropError("network", "no answer");
       }
       const { status } = response;
       if (status === 401 || status === 403) throw new RaindropError("auth", `status ${status}`);
@@ -3306,6 +3358,7 @@ function cardPromptExtension(options) {
       }
       showSuggestion(payload, label) {
         this.payload = payload;
+        this.clearTimers();
         this.showPopover(true, label);
         this.hideTimer = window.setTimeout(() => this.hardHide(), SUGGEST_LIFETIME_MS);
       }
@@ -3358,7 +3411,7 @@ function cardPromptExtension(options) {
               return;
             }
             this.prepareShow();
-          } else {
+          } else if (!this.isSuggestion) {
             this.cancelHideTimer();
           }
           return;
@@ -3606,7 +3659,11 @@ function isCardUndo(update) {
   const { head } = update.state.selection.main;
   let isInCards = true;
   update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
-    const block = blocks.find((b) => from >= b.start && to <= b.end);
+    var _a, _b;
+    const changed = update.state.sliceDoc(from, to);
+    const start = from + ((_b = (_a = /^[\s>]*/.exec(changed)) == null ? void 0 : _a[0].length) != null ? _b : 0);
+    const end = Math.max(start, from + changed.replace(/[\s>]+$/, "").length);
+    const block = blocks.find((b) => start >= b.start && end <= b.end);
     if (!block || head >= block.start && head <= block.end) isInCards = false;
   });
   return isInCards;
@@ -4084,16 +4141,19 @@ var Cards4Links = class extends import_obsidian16.Plugin {
         return null;
       }
       try {
-        return yield client.save(
-          card,
-          this.settings.raindropCollection.id,
-          parseTags(this.settings.raindropTags)
-        );
+        return yield this.saveCard(client, card);
       } catch (e) {
         new import_obsidian16.Notice(this.describeRaindropError(e));
         return null;
       }
     });
+  }
+  saveCard(client, card) {
+    return client.save(
+      card,
+      this.settings.raindropCollection.id,
+      parseTags(this.settings.raindropTags)
+    );
   }
   /** Saves every card of the note that has no Raindrop id yet. */
   saveNoteToRaindrop(editor) {
@@ -4109,13 +4169,28 @@ var Cards4Links = class extends import_obsidian16.Plugin {
         new import_obsidian16.Notice(t("raindrop.nothingToSave"));
         return;
       }
+      const client = this.getRaindrop();
+      if (!client) {
+        new import_obsidian16.Notice(t("raindrop.noToken"));
+        return;
+      }
       new import_obsidian16.Notice(t("raindrop.saving", { count: cards.size }));
       const ids = /* @__PURE__ */ new Map();
+      let refused = 0;
       for (const card of cards.values()) {
-        const id = yield this.saveToRaindrop(card);
-        if (id === null) break;
-        ids.set(card.url, id);
+        try {
+          ids.set(card.url, yield this.saveCard(client, card));
+        } catch (e) {
+          const message = this.describeRaindropError(e);
+          if (e instanceof RaindropError && e.kind === "failed") {
+            refused++;
+            continue;
+          }
+          new import_obsidian16.Notice(message);
+          break;
+        }
       }
+      if (refused > 0) new import_obsidian16.Notice(t("raindrop.refused", { count: refused }));
       if (ids.size === 0) return;
       this.rewriteBlocks(editor, (source) => {
         const sections = splitSections(source);
