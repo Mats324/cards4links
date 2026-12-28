@@ -148,3 +148,35 @@ describe("punctuation around URLs", () => {
     expect(await run("enhanceSelected", `|${note}|`)).toBe(note);
   });
 });
+
+it("keeps a card created in a callout inside it", async () => {
+  const text = await run("enhanceSelected", `> [!note]\n> see |${A}| now\nend`);
+  const lines = text.split("\n");
+  expect(lines.at(-1)).toBe("end");
+  expect(lines.slice(0, -1).every((line) => line.startsWith("> "))).toBe(true);
+  expect(text).toContain("> ```cardlink\n> url: https://aaa.com");
+  expect(text).toContain("> ```\n>  now\nend");
+});
+
+it.each([">|", "> |", "> > |"])("adds no empty line above the card on %j", async (line) => {
+  const app = new FakeApp();
+  const editor = new FakeEditor(`> [!note]\n${line}`);
+  app.editor = editor;
+  editor.replaceSelection(A);
+  editor.setCursor(editor.offsetToPos(editor.text.length - 2));
+  await makePlugin(app).enhanceSelected(editor.asEditor());
+  const prefix = line.startsWith("> >") ? "> >" : ">";
+  const lines = editor.text.split("\n");
+  expect(lines[1]).toBe(`${prefix} \`\`\`cardlink`);
+  expect(lines.slice(1).every((l) => l.startsWith(`${prefix} `))).toBe(true);
+});
+
+it("replaces links selected in a callout, or puts them back as they were", async () => {
+  const note = `> [!note]\n> |${A}\n> ${B}|\nend`;
+  const text = await run("createCarousel", note);
+  expect(text).toMatch(/^> \[!note\]\n> ```cardlink\n/);
+  expect(text.match(/view: carousel/g)).toHaveLength(2);
+  expect(text.split("\n").slice(0, -1).every((l) => l.startsWith("> "))).toBe(true);
+  for (const url of [A, B]) failing.add(url);
+  expect(await run("createCarousel", note)).toBe(note.replaceAll("|", ""));
+});

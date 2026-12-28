@@ -13,6 +13,20 @@ import {
   addToManifest,
 } from "./image-cache";
 
+/**
+ * Fits a new block in the line it goes to. In a quote or callout the ">" is
+ * repeated on each line, otherwise the card would end up outside.
+ */
+function fitBlock(block: string, lineStart: string): string {
+  const prefix = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)?.[0];
+  if (!prefix) return block;
+  const isLineEmpty = lineStart.trimEnd() === prefix.trimEnd();
+  const lines = (isLineEmpty ? block.trimStart() : block).split("\n");
+  // Markdown wants a space after ">", which may be missing on this line
+  const glue = isLineEmpty && !/\s$/.test(lineStart) ? " " : "";
+  return glue + lines.join(`\n${prefix.trimEnd()} `);
+}
+
 export interface FetchedCards {
   /** One cardlink section per link that could be fetched. */
   sections: string[];
@@ -48,7 +62,7 @@ export class CardGenerator {
     if (this.cacheImages && metadata.image && this.app) {
       await this.cacheImage(metadata, sourceFile);
     }
-    if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata))) {
+    if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata), true)) {
       this.onCardsCreated?.(1);
     }
   }
@@ -82,7 +96,7 @@ export class CardGenerator {
     if (selectedText && failed.length > 0) {
       content += failed.map((link) => link.raw).join("\n") + "\n";
     }
-    if (!this.replacePlaceholder(placeholder, content)) return;
+    if (!this.replacePlaceholder(placeholder, content, true)) return;
 
     this.onCardsCreated?.(sections.length);
 
@@ -116,7 +130,11 @@ export class CardGenerator {
     };
   }
 
-  private replacePlaceholder(placeholder: string, content: string): boolean {
+  private replacePlaceholder(
+    placeholder: string,
+    content: string,
+    isBlock = false
+  ): boolean {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
 
@@ -127,8 +145,13 @@ export class CardGenerator {
       return false;
     }
 
+    const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     EditorExtensions.applyChanges(this.editor, text, [
-      { start, end: start + placeholder.length, content },
+      {
+        start,
+        end: start + placeholder.length,
+        content: isBlock ? fitBlock(content, line) : content,
+      },
     ]);
     return true;
   }

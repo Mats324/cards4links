@@ -102,7 +102,7 @@ export function hasOnlyLinks(text: string, links: LinkMatch[]): boolean {
     last = link.end;
   }
   rest += text.slice(last);
-  return /^(?:[\s,;]|[-*+](?=\s)|\d+[.)](?=\s))*$/.test(rest);
+  return /^(?:[\s,;>]|[-*+](?=\s)|\d+[.)](?=\s))*$/.test(rest);
 }
 
 export function extractUrlFromLink(link: string): string {

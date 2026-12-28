@@ -1191,7 +1191,7 @@ function hasOnlyLinks(text, links) {
     last = link.end;
   }
   rest += text.slice(last);
-  return /^(?:[\s,;]|[-*+](?=\s)|\d+[.)](?=\s))*$/.test(rest);
+  return /^(?:[\s,;>]|[-*+](?=\s)|\d+[.)](?=\s))*$/.test(rest);
 }
 function extractUrlFromLink(link) {
   const match = linkRegex.exec(link);
@@ -1396,6 +1396,16 @@ function addMissingViews(source, defaultView) {
 }
 
 // src/card-generator.ts
+function fitBlock(block, lineStart) {
+  var _a;
+  const prefix = (_a = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)) == null ? void 0 : _a[0];
+  if (!prefix) return block;
+  const isLineEmpty = lineStart.trimEnd() === prefix.trimEnd();
+  const lines = (isLineEmpty ? block.trimStart() : block).split("\n");
+  const glue = isLineEmpty && !/\s$/.test(lineStart) ? " " : "";
+  return glue + lines.join(`
+${prefix.trimEnd()} `);
+}
 var CardGenerator = class {
   constructor(editor, defaultView = "card", cacheImages = false, cacheFolder = "cards4links-cache", cacheLocation = "vault-absolute", app, onCardsCreated) {
     this.editor = editor;
@@ -1423,7 +1433,7 @@ var CardGenerator = class {
       if (this.cacheImages && metadata.image && this.app) {
         yield this.cacheImage(metadata, sourceFile);
       }
-      if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata))) {
+      if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata), true)) {
         (_c = this.onCardsCreated) == null ? void 0 : _c.call(this, 1);
       }
     });
@@ -1454,7 +1464,7 @@ var CardGenerator = class {
       if (selectedText && failed.length > 0) {
         content += failed.map((link) => link.raw).join("\n") + "\n";
       }
-      if (!this.replacePlaceholder(placeholder, content)) return;
+      if (!this.replacePlaceholder(placeholder, content, true)) return;
       (_c = this.onCardsCreated) == null ? void 0 : _c.call(this, sections.length);
       new import_obsidian6.Notice(t("notice.createdCarousel", { count: sections.length }));
       if (failed.length > 0) {
@@ -1482,7 +1492,7 @@ var CardGenerator = class {
       };
     });
   }
-  replacePlaceholder(placeholder, content) {
+  replacePlaceholder(placeholder, content, isBlock = false) {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
     if (start < 0) {
@@ -1491,8 +1501,13 @@ var CardGenerator = class {
       );
       return false;
     }
+    const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     EditorExtensions.applyChanges(this.editor, text, [
-      { start, end: start + placeholder.length, content }
+      {
+        start,
+        end: start + placeholder.length,
+        content: isBlock ? fitBlock(content, line) : content
+      }
     ]);
     return true;
   }
