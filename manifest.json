@@ -3,7 +3,7 @@
   "name": "Cards4Links",
   "version": "1.6.0",
   "minAppVersion": "1.13.0",
-  "description": "Paste URLs to generate beautiful card-styled links.",
+  "description": "Turn links into rich visual cards with title, description and image. Six views, including carousel and grid, on desktop and mobile.",
   "author": "Matthew",
   "isDesktopOnly": false
 }
