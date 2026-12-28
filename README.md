@@ -30,6 +30,7 @@ Right-click in the editor → **"Paste URL and enhance to card link"**.
 - **Paste & Enhance** — Paste a URL and instantly get a styled card
     - **Context Menu** — Right-click any URL to enhance it
 - **Card Suggestion** — With the cursor on a link, a small "Create a card?" appears below it, on desktop and phones. It moves nothing in the note, goes away by itself, and can be refused or turned off
+- **Copied Link Suggestion** — After you copy a link, get the offer of a card on the next empty line (off by default)
 - **Enhance on Hover** — Hover a URL in the editor to reveal a polished "Convert to card" action (custom popover, icon + label, configurable tooltip lifetime)
 - **Rich Metadata** — Auto-fetches Open Graph data (title, description, image)
 - **Multiple Views** — Card, Cover, Compact and Minimal for one link, Carousel and Grid for groups
@@ -131,6 +132,7 @@ Settings are organized into five sections.
 | Enhance Default Paste | Auto-fetch metadata when pasting a URL |
 | Show Commands in Menu | Show in right-click context menu |
 | Suggest Cards for Links | Offer a card when the cursor is on a link (enabled by default) |
+| Suggest Cards for Copied Links | Offer a card for the link in the clipboard when the cursor is on an empty line (off by default). The clipboard is read only on your device, to look for a link; nothing is stored or sent. On iPhone and iPad it is read only when you press the button |
 | Enhance on Hover | Hover a URL to reveal a "Convert to card" action |
 | Tooltip Lifetime | How long the hover tooltip stays visible (0–5 s) |
 

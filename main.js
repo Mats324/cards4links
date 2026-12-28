@@ -77,7 +77,7 @@ __export(main_exports, {
   default: () => Cards4Links
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian15 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 
 // src/settings.ts
 var import_obsidian6 = require("obsidian");
@@ -204,6 +204,10 @@ var en = {
   "hover.dismiss": "Don't suggest for this link",
   "settings.suggestCards": "Suggest cards for links",
   "settings.suggestCardsDesc": "When the cursor is on a link, offer to turn it into a card. On phones, tap the line of the link.",
+  "hover.copied": "Card from {host}?",
+  "hover.copiedUnknown": "Card from the copied link?",
+  "settings.suggestCopied": "Suggest cards for copied links",
+  "settings.suggestCopiedDesc": "After you copy a link, offer a card when the cursor is on an empty line. The clipboard is read on this device only, to look for a link; nothing is stored or sent.",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -426,6 +430,10 @@ var it = {
   "hover.dismiss": "Non suggerire per questo link",
   "settings.suggestCards": "Suggerisci card per i link",
   "settings.suggestCardsDesc": "Quando il cursore \xE8 su un link, propone di trasformarlo in card. Su telefono, tocca la riga del link.",
+  "hover.copied": "Card da {host}?",
+  "hover.copiedUnknown": "Card dal link copiato?",
+  "settings.suggestCopied": "Suggerisci card per i link copiati",
+  "settings.suggestCopiedDesc": "Dopo aver copiato un link, propone una card quando il cursore \xE8 su una riga vuota. Gli appunti vengono letti solo su questo dispositivo, per cercare un link: nulla viene salvato o inviato.",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -1001,6 +1009,8 @@ var DEFAULT_SETTINGS = {
   enhanceDefaultPaste: false,
   hoverEnhance: true,
   suggestCards: true,
+  // Off by default: it reads the clipboard
+  suggestCopied: false,
   hoverTooltipDurationMs: 1500,
   thumbnailPosition: "right",
   showInMenuItem: true,
@@ -1084,6 +1094,11 @@ var Cards4LinksSettingTab = class extends import_obsidian6.PluginSettingTab {
             name: t("settings.suggestCards"),
             desc: t("settings.suggestCardsDesc"),
             control: { key: "suggestCards", type: "toggle" }
+          },
+          {
+            name: t("settings.suggestCopied"),
+            desc: t("settings.suggestCopiedDesc"),
+            control: { key: "suggestCopied", type: "toggle" }
           },
           {
             name: t("settings.hoverEnhance"),
@@ -1597,7 +1612,7 @@ function hasOnlyLinks(text, links) {
     last = link.end;
   }
   rest += text.slice(last);
-  return /^(?:[\s,;]|[-*+](?=\s)|\d+[.)](?=\s))*$/.test(rest);
+  return /^(?:[\s,;>]|[-*+](?=\s)|\d+[.)](?=\s))*$/.test(rest);
 }
 function extractUrlFromLink(link) {
   const match = linkRegex.exec(link);
@@ -1814,11 +1829,15 @@ function addMissingViews(source, defaultView) {
 
 // src/card-generator.ts
 var MAX_PARALLEL_FETCHES = 5;
-function keepQuoted(content, lineStart) {
+function fitBlock(block, lineStart) {
   var _a;
   const prefix = (_a = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)) == null ? void 0 : _a[0];
-  return prefix ? content.split("\n").join(`
-${prefix}`) : content;
+  if (!prefix) return block;
+  const isLineEmpty = lineStart.trimEnd() === prefix.trimEnd();
+  const lines = (isLineEmpty ? block.trimStart() : block).split("\n");
+  const glue = isLineEmpty && !/\s$/.test(lineStart) ? " " : "";
+  return glue + lines.join(`
+${prefix.trimEnd()} `);
 }
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 var CardGenerator = class {
@@ -1848,7 +1867,7 @@ var CardGenerator = class {
       if (this.cacheImages && metadata.image && this.app) {
         yield this.cacheImage(metadata, sourceFile);
       }
-      if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata))) {
+      if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata), true)) {
         (_c = this.onCardsCreated) == null ? void 0 : _c.call(this, 1);
       }
     });
@@ -1879,7 +1898,7 @@ var CardGenerator = class {
       if (selectedText && failed.length > 0) {
         content += failed.map((link) => link.raw).join("\n") + "\n";
       }
-      if (!this.replacePlaceholder(placeholder, content)) return;
+      if (!this.replacePlaceholder(placeholder, content, true)) return;
       (_c = this.onCardsCreated) == null ? void 0 : _c.call(this, sections.length);
       new import_obsidian7.Notice(t("notice.createdCarousel", { count: sections.length }));
       if (failed.length > 0) {
@@ -1940,7 +1959,7 @@ var CardGenerator = class {
       const sections = cards.map((card) => this.generateSection(card, view));
       const { line, ch } = this.editor.getCursor("from");
       this.editor.replaceSelection(
-        keepQuoted(
+        fitBlock(
           "\n```cardlink\n" + joinSections(sections) + "\n```\n",
           this.editor.getLine(line).slice(0, ch)
         )
@@ -1948,7 +1967,7 @@ var CardGenerator = class {
       (_a = this.onCardsCreated) == null ? void 0 : _a.call(this, cards.length);
     });
   }
-  replacePlaceholder(placeholder, content) {
+  replacePlaceholder(placeholder, content, isBlock = false) {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
     if (start < 0) {
@@ -1959,7 +1978,11 @@ var CardGenerator = class {
     }
     const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     EditorExtensions.applyChanges(this.editor, text, [
-      { start, end: start + placeholder.length, content: keepQuoted(content, line) }
+      {
+        start,
+        end: start + placeholder.length,
+        content: isBlock ? fitBlock(content, line) : content
+      }
     ]);
     return true;
   }
@@ -2882,8 +2905,42 @@ var CardProcessor = class {
   }
 };
 
-// src/raindrop.ts
+// src/copied-link.ts
 var import_obsidian12 = require("obsidian");
+var CopiedLink = class {
+  constructor() {
+    this.mayHaveChanged = true;
+    this.offered = "";
+  }
+  /** To call after a copy, or when the app gets the focus back. */
+  markChanged() {
+    this.mayHaveChanged = true;
+  }
+  next() {
+    return __async(this, null, function* () {
+      if (!this.mayHaveChanged) return null;
+      this.mayHaveChanged = false;
+      if (import_obsidian12.Platform.isIosApp) return "";
+      const url = yield readCopiedLink();
+      if (!url || url === this.offered) return null;
+      this.offered = url;
+      return url;
+    });
+  }
+};
+function readCopiedLink() {
+  return __async(this, null, function* () {
+    try {
+      const text = (yield navigator.clipboard.readText()).trim();
+      return isUrl(text) && !isImage(text) ? text : null;
+    } catch (e) {
+      return null;
+    }
+  });
+}
+
+// src/raindrop.ts
+var import_obsidian13 = require("obsidian");
 var API = "https://api.raindrop.io/rest/v1";
 var PAGE_SIZE = 25;
 var RaindropError = class extends Error {
@@ -2989,7 +3046,7 @@ var RaindropClient = class {
     return __async(this, null, function* () {
       let response;
       try {
-        response = yield (0, import_obsidian12.requestUrl)({
+        response = yield (0, import_obsidian13.requestUrl)({
           url: API + path,
           method,
           headers: { Authorization: `Bearer ${this.token}` },
@@ -3014,9 +3071,9 @@ var RaindropClient = class {
 };
 
 // src/raindrop-search-modal.ts
-var import_obsidian13 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 var SEARCH_DELAY_MS = 350;
-var RaindropSearchModal = class extends import_obsidian13.Modal {
+var RaindropSearchModal = class extends import_obsidian14.Modal {
   constructor(app, actions) {
     super(app);
     this.actions = actions;
@@ -3053,7 +3110,7 @@ var RaindropSearchModal = class extends import_obsidian13.Modal {
       cls: "cards4links-raindrop-status",
       attr: { role: "status" }
     });
-    new import_obsidian13.Setting(contentEl).addButton((btn) => {
+    new import_obsidian14.Setting(contentEl).addButton((btn) => {
       this.moreButton = btn;
       btn.setButtonText(t("raindrop.loadMore")).setDisabled(true);
       btn.onClick(() => {
@@ -3129,7 +3186,7 @@ var RaindropSearchModal = class extends import_obsidian13.Modal {
 
 // src/hover-enhance.ts
 var import_view = require("@codemirror/view");
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 var SHOW_DELAY_MS = 150;
 var HIDE_DELAY_MS = 150;
 var POPOVER_MARGIN = 16;
@@ -3210,16 +3267,36 @@ function cardPromptExtension(options) {
       }
       suggest() {
         const { state, hasFocus } = this.view;
-        if (!options.isSuggestOn() || !hasFocus || !navigator.onLine) return;
-        if (this.popover || !state.selection.main.empty) return;
-        const payload = this.findNearCursor(state.selection.main.head);
+        const { head, empty } = state.selection.main;
+        if (!hasFocus || !navigator.onLine || this.popover || !empty) return;
+        void this.suggestCopied(head);
+        if (!options.isSuggestOn()) return;
+        const payload = this.findNearCursor(head);
         const key = payload ? `${payload.line} ${payload.url}` : "";
         if (key === this.lastSuggested) return;
         this.lastSuggested = key;
         if (!payload || this.declined.has(payload.url) || isImage(payload.url)) return;
+        this.showSuggestion(payload);
+      }
+      showSuggestion(payload, label) {
         this.payload = payload;
-        this.showPopover(true);
+        this.showPopover(true, label);
         this.hideTimer = window.setTimeout(() => this.hardHide(), SUGGEST_LIFETIME_MS);
+      }
+      /** On an empty line, offers a card for the link just copied. */
+      suggestCopied(head) {
+        return __async(this, null, function* () {
+          const { state } = this.view;
+          const line = state.doc.lineAt(head);
+          if (!/^[ \t>]*$/.test(line.text) || this.isInCode(head)) return;
+          const url = yield options.nextCopied();
+          if (url === null || this.view.state !== state || this.popover) return;
+          const ch = head - line.from;
+          this.showSuggestion(
+            { url, line: line.number - 1, fromCh: ch, toCh: ch },
+            url ? t("hover.copied", { host: hostOf(url) }) : t("hover.copiedUnknown")
+          );
+        });
       }
       /**
        * The link the cursor is on. A tap on a link opens it on phones, so there
@@ -3227,7 +3304,7 @@ function cardPromptExtension(options) {
        */
       findNearCursor(head) {
         const exact = this.findPayload(head);
-        if (exact || !import_obsidian14.Platform.isMobile) return exact;
+        if (exact || !import_obsidian15.Platform.isMobile) return exact;
         const line = this.view.state.doc.lineAt(head);
         const distance = ({ start, end }) => Math.max(line.from + start - head, head - line.from - end);
         const [closest] = findLinks(line.text).sort((a, b) => distance(a) - distance(b));
@@ -3355,15 +3432,15 @@ function cardPromptExtension(options) {
           this.showTimer = -1;
         }
       }
-      showPopover(isSuggestion = false) {
+      showPopover(isSuggestion = false, label) {
         if (!this.payload || !isSuggestion && !this.activeSpan) return;
         this.removePopover();
         const popover = createDiv({ cls: "cards4links-hover-tooltip" });
         const button = popover.createEl("button", {
           cls: "cards4links-hover-convert"
         });
-        (0, import_obsidian14.setIcon)(button, "wand-2");
-        button.createSpan({ text: t(isSuggestion ? "hover.suggest" : "hover.convertButton") });
+        (0, import_obsidian15.setIcon)(button, "wand-2");
+        button.createSpan({ text: label != null ? label : t(isSuggestion ? "hover.suggest" : "hover.convertButton") });
         button.addEventListener("mousedown", (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -3393,7 +3470,7 @@ function cardPromptExtension(options) {
           cls: "cards4links-hover-dismiss",
           attr: { "aria-label": t("hover.dismiss") }
         });
-        (0, import_obsidian14.setIcon)(button, "x");
+        (0, import_obsidian15.setIcon)(button, "x");
         button.addEventListener("mousedown", (e) => e.preventDefault());
         button.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -3533,7 +3610,7 @@ var WELCOME_DELAY_MS = 1500;
 var ACHIEVEMENT_NOTICE_MS = 1e4;
 function readUnsavedCard(section) {
   try {
-    const yaml = (0, import_obsidian15.parseYaml)(section);
+    const yaml = (0, import_obsidian16.parseYaml)(section);
     if (!(yaml == null ? void 0 : yaml.url) || !yaml.title || yaml.raindrop) return null;
     const { url, title, description, image } = yaml;
     return { url, title, description, image };
@@ -3541,11 +3618,12 @@ function readUnsavedCard(section) {
     return null;
   }
 }
-var Cards4Links = class extends import_obsidian15.Plugin {
+var Cards4Links = class extends import_obsidian16.Plugin {
   constructor() {
     super(...arguments);
     /** Redraws the blocks on screen, one function each. */
     this.openCards = /* @__PURE__ */ new Set();
+    this.copiedLink = new CopiedLink();
     this.onPaste = (evt, editor) => __async(this, null, function* () {
       if (!this.settings.enhanceDefaultPaste) return;
       if (!navigator.onLine) return;
@@ -3608,13 +3686,17 @@ var Cards4Links = class extends import_obsidian15.Plugin {
           hoverLifetimeMs: () => this.settings.hoverTooltipDurationMs,
           onConvert: (payload) => {
             void this.convertHoveredUrl(payload);
-          }
+          },
+          nextCopied: () => __async(this, null, function* () {
+            return this.settings.suggestCopied ? yield this.copiedLink.next() : null;
+          })
         })
       );
+      this.watchClipboard();
       this.registerEditorExtension(quietUndoExtension());
       if (!this.settings.welcomeShown) {
         window.setTimeout(() => {
-          new import_obsidian15.Notice(t("notice.welcome"));
+          new import_obsidian16.Notice(t("notice.welcome"));
           this.settings.welcomeShown = true;
           void this.saveSettings();
         }, WELCOME_DELAY_MS);
@@ -3624,7 +3706,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
         const processor = new CardProcessor(this.app, this.settings, makeServices());
         processor.run(source, el, () => ctx.getSectionInfo(el));
         const redraw = () => processor.redraw(this.settings, makeServices());
-        const child = new import_obsidian15.MarkdownRenderChild(el);
+        const child = new import_obsidian16.MarkdownRenderChild(el);
         child.register(() => {
           processor.destroy();
           this.openCards.delete(redraw);
@@ -3663,7 +3745,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
   }
   getFile(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
-    return file instanceof import_obsidian15.TFile ? file : null;
+    return file instanceof import_obsidian16.TFile ? file : null;
   }
   refreshImage(card, note) {
     return __async(this, null, function* () {
@@ -3671,12 +3753,12 @@ var Cards4Links = class extends import_obsidian15.Plugin {
       if (!card.image) return null;
       try {
         const { cacheFolder, cacheLocation } = this.settings;
-        const path = card.imageLocal ? (0, import_obsidian15.normalizePath)(card.imageLocal) : `${getCacheFolderPath(note, cacheLocation, cacheFolder)}/${yield hashUrl(card.image)}`;
+        const path = card.imageLocal ? (0, import_obsidian16.normalizePath)(card.imageLocal) : `${getCacheFolderPath(note, cacheLocation, cacheFolder)}/${yield hashUrl(card.image)}`;
         yield storeImage(this.app, card.image, path, true);
         return (_a = card.imageLocal) != null ? _a : path;
       } catch (e) {
         console.error("Cards4Links: failed to refresh image", e);
-        new import_obsidian15.Notice(t("notice.refreshFailed"));
+        new import_obsidian16.Notice(t("notice.refreshFailed"));
         return null;
       }
     });
@@ -3696,7 +3778,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
       }
       const count2 = cached.reduce((sum, { names }) => sum + names.length, 0);
       if (count2 === 0) {
-        new import_obsidian15.Notice(t("notice.cacheEmpty"));
+        new import_obsidian16.Notice(t("notice.cacheEmpty"));
         return;
       }
       new ConfirmModal(
@@ -3711,10 +3793,10 @@ var Cards4Links = class extends import_obsidian15.Plugin {
     return __async(this, null, function* () {
       try {
         for (const { folder, names } of cached) yield deleteFiles(this.app, folder, names);
-        new import_obsidian15.Notice(t("notice.deletedFiles", { count: count2 }));
+        new import_obsidian16.Notice(t("notice.deletedFiles", { count: count2 }));
       } catch (e) {
         console.error("Cards4Links: failed to clear the cache", e);
-        new import_obsidian15.Notice(t("notice.clearFailed"));
+        new import_obsidian16.Notice(t("notice.clearFailed"));
       }
       this.refreshCards();
     });
@@ -3858,8 +3940,24 @@ var Cards4Links = class extends import_obsidian15.Plugin {
       editor.offsetToPos(base + links[0].end)
     );
   }
+  /** Notes when the clipboard may have changed, without reading it. */
+  watchClipboard() {
+    const mark = () => this.copiedLink.markChanged();
+    this.registerDomEvent(window, "focus", mark);
+    this.registerDomEvent(document, "visibilitychange", mark);
+    this.registerDomEvent(document, "copy", mark);
+    this.registerDomEvent(document, "cut", mark);
+  }
   convertHoveredUrl(payload) {
     return __async(this, null, function* () {
+      if (!payload.url) {
+        const url = yield readCopiedLink();
+        if (!url) {
+          new import_obsidian16.Notice(t("notice.noLinks"));
+          return;
+        }
+        payload = __spreadProps(__spreadValues({}, payload), { url });
+      }
       if (isImage(payload.url)) return;
       if (!navigator.onLine) return;
       const editor = this.getEditor();
@@ -3877,7 +3975,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
       const text = EditorExtensions.getSelectedText(editor);
       const links = findLinks(text);
       if (links.length < 2) {
-        new import_obsidian15.Notice(t("notice.selectTwoUrls"));
+        new import_obsidian16.Notice(t("notice.selectTwoUrls"));
         return;
       }
       this.isolateLinks(editor, text, links);
@@ -3906,10 +4004,10 @@ var Cards4Links = class extends import_obsidian15.Plugin {
       (source) => addMissingViews(source, this.settings.defaultView)
     );
     if (count2 === 0) {
-      new import_obsidian15.Notice(t("notice.noOldCards"));
+      new import_obsidian16.Notice(t("notice.noOldCards"));
       return;
     }
-    new import_obsidian15.Notice(t("notice.updatedCards", { count: count2 }));
+    new import_obsidian16.Notice(t("notice.updatedCards", { count: count2 }));
   }
   /** Rewrites the blocks for which `update` returns a new source. */
   rewriteBlocks(editor, update) {
@@ -3943,7 +4041,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
     return __async(this, null, function* () {
       const client = this.getRaindrop();
       if (!client) {
-        new import_obsidian15.Notice(t("raindrop.noToken"));
+        new import_obsidian16.Notice(t("raindrop.noToken"));
         return null;
       }
       try {
@@ -3953,7 +4051,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
           parseTags(this.settings.raindropTags)
         );
       } catch (e) {
-        new import_obsidian15.Notice(this.describeRaindropError(e));
+        new import_obsidian16.Notice(this.describeRaindropError(e));
         return null;
       }
     });
@@ -3969,10 +4067,10 @@ var Cards4Links = class extends import_obsidian15.Plugin {
         }
       }
       if (cards.size === 0) {
-        new import_obsidian15.Notice(t("raindrop.nothingToSave"));
+        new import_obsidian16.Notice(t("raindrop.nothingToSave"));
         return;
       }
-      new import_obsidian15.Notice(t("raindrop.saving", { count: cards.size }));
+      new import_obsidian16.Notice(t("raindrop.saving", { count: cards.size }));
       const ids = /* @__PURE__ */ new Map();
       for (const card of cards.values()) {
         const id = yield this.saveToRaindrop(card);
@@ -3989,13 +4087,13 @@ var Cards4Links = class extends import_obsidian15.Plugin {
         });
         return updated.some((s, i) => s !== sections[i]) ? joinSections(updated) : null;
       });
-      new import_obsidian15.Notice(t("raindrop.saved", { count: ids.size }));
+      new import_obsidian16.Notice(t("raindrop.saved", { count: ids.size }));
     });
   }
   openRaindropSearch(editor) {
     const client = this.getRaindrop();
     if (!client) {
-      new import_obsidian15.Notice(t("raindrop.noToken"));
+      new import_obsidian16.Notice(t("raindrop.noToken"));
       return;
     }
     const sourceFile = this.app.workspace.getActiveFile();
@@ -4006,7 +4104,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
     }).open();
   }
   getEditor() {
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian15.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian16.MarkdownView);
     return view == null ? void 0 : view.editor;
   }
   makeGenerator(editor) {
@@ -4049,7 +4147,7 @@ var Cards4Links = class extends import_obsidian15.Plugin {
     if (reached.length > 0) {
       milestonesShown.push(...reached);
       if (achievementNotices) {
-        new import_obsidian15.Notice(achievementNotice(reached[reached.length - 1]), ACHIEVEMENT_NOTICE_MS);
+        new import_obsidian16.Notice(achievementNotice(reached[reached.length - 1]), ACHIEVEMENT_NOTICE_MS);
       }
     }
     void this.saveSettings();

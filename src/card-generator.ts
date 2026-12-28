@@ -10,10 +10,18 @@ import { getCacheFolderPath, hashUrl, storeImage } from "./image-cache";
 
 const MAX_PARALLEL_FETCHES = 5;
 
-/** Repeats the ">" of a quote or callout, so that new lines stay in it. */
-function keepQuoted(content: string, lineStart: string): string {
+/**
+ * Fits a new block in the line it goes to. In a quote or callout the ">" is
+ * repeated on each line, otherwise the card would end up outside.
+ */
+function fitBlock(block: string, lineStart: string): string {
   const prefix = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)?.[0];
-  return prefix ? content.split("\n").join(`\n${prefix}`) : content;
+  if (!prefix) return block;
+  const isLineEmpty = lineStart.trimEnd() === prefix.trimEnd();
+  const lines = (isLineEmpty ? block.trimStart() : block).split("\n");
+  // Markdown wants a space after ">", which may be missing on this line
+  const glue = isLineEmpty && !/\s$/.test(lineStart) ? " " : "";
+  return glue + lines.join(`\n${prefix.trimEnd()} `);
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -53,7 +61,7 @@ export class CardGenerator {
     if (this.cacheImages && metadata.image && this.app) {
       await this.cacheImage(metadata, sourceFile);
     }
-    if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata))) {
+    if (this.replacePlaceholder(placeholder, this.generateCodeBlock(metadata), true)) {
       this.onCardsCreated?.(1);
     }
   }
@@ -87,7 +95,7 @@ export class CardGenerator {
     if (selectedText && failed.length > 0) {
       content += failed.map((link) => link.raw).join("\n") + "\n";
     }
-    if (!this.replacePlaceholder(placeholder, content)) return;
+    if (!this.replacePlaceholder(placeholder, content, true)) return;
 
     this.onCardsCreated?.(sections.length);
 
@@ -154,7 +162,7 @@ export class CardGenerator {
     const sections = cards.map((card) => this.generateSection(card, view));
     const { line, ch } = this.editor.getCursor("from");
     this.editor.replaceSelection(
-      keepQuoted(
+      fitBlock(
         "\n```cardlink\n" + joinSections(sections) + "\n```\n",
         this.editor.getLine(line).slice(0, ch)
       )
@@ -162,7 +170,11 @@ export class CardGenerator {
     this.onCardsCreated?.(cards.length);
   }
 
-  private replacePlaceholder(placeholder: string, content: string): boolean {
+  private replacePlaceholder(
+    placeholder: string,
+    content: string,
+    isBlock = false
+  ): boolean {
     const text = this.editor.getValue();
     const start = text.indexOf(placeholder);
 
@@ -175,7 +187,11 @@ export class CardGenerator {
 
     const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     EditorExtensions.applyChanges(this.editor, text, [
-      { start, end: start + placeholder.length, content: keepQuoted(content, line) },
+      {
+        start,
+        end: start + placeholder.length,
+        content: isBlock ? fitBlock(content, line) : content,
+      },
     ]);
     return true;
   }

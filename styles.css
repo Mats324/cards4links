@@ -560,7 +560,16 @@
   transition: background-color 150ms ease, color 150ms ease;
 }
 
+/* A long site name never makes the offer wider than a phone */
+.cards4links-hover-convert span {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cards4links-hover-convert .svg-icon {
+  flex-shrink: 0;
   color: var(--interactive-accent);
 }
 

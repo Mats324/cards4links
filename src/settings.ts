@@ -35,6 +35,7 @@ export interface Cards4LinksSettings {
   enhanceDefaultPaste: boolean;
   hoverEnhance: boolean;
   suggestCards: boolean;
+  suggestCopied: boolean;
   hoverTooltipDurationMs: number;
   thumbnailPosition: ThumbnailPosition;
   showInMenuItem: boolean;
@@ -63,6 +64,8 @@ export const DEFAULT_SETTINGS: Cards4LinksSettings = {
   enhanceDefaultPaste: false,
   hoverEnhance: true,
   suggestCards: true,
+  // Off by default: it reads the clipboard
+  suggestCopied: false,
   hoverTooltipDurationMs: 1500,
   thumbnailPosition: "right",
   showInMenuItem: true,
@@ -153,6 +156,11 @@ export class Cards4LinksSettingTab extends PluginSettingTab {
             name: t("settings.suggestCards"),
             desc: t("settings.suggestCardsDesc"),
             control: { key: "suggestCards", type: "toggle" },
+          },
+          {
+            name: t("settings.suggestCopied"),
+            desc: t("settings.suggestCopiedDesc"),
+            control: { key: "suggestCopied", type: "toggle" },
           },
           {
             name: t("settings.hoverEnhance"),

@@ -174,6 +174,7 @@ export async function renderCard(
     registerCommands() {},
     registerEditorExtension() {},
     registerEvent() {},
+    registerDomEvent() {},
     addSettingTab() {},
     registerMarkdownCodeBlockProcessor(_: string, processor: Processor) {
       run = processor;

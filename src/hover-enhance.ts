@@ -11,6 +11,7 @@ import {
 import { Platform, setIcon } from "obsidian";
 import { extractUrlFromLink, findBareUrls, findLinks, isImage, lineUrlRegex, linkLineRegex } from "./utils";
 import { findCodeRanges } from "./card-block";
+import { hostOf } from "./card-view";
 import { t } from "./i18n";
 
 export interface HoverConvertPayload {
@@ -34,6 +35,8 @@ export interface CardPromptOptions {
   isSuggestOn(): boolean;
   hoverLifetimeMs(): number;
   onConvert(payload: HoverConvertPayload): void;
+  /** Link copied and not offered yet; "" when it cannot be known, null if none. */
+  nextCopied(): Promise<string | null>;
 }
 
 const hoverUrlRegex = new RegExp(
@@ -127,18 +130,40 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
 
       private suggest(): void {
         const { state, hasFocus } = this.view;
-        if (!options.isSuggestOn() || !hasFocus || !navigator.onLine) return;
-        if (this.popover || !state.selection.main.empty) return;
+        const { head, empty } = state.selection.main;
+        if (!hasFocus || !navigator.onLine || this.popover || !empty) return;
+        void this.suggestCopied(head);
+        if (!options.isSuggestOn()) return;
 
-        const payload = this.findNearCursor(state.selection.main.head);
+        const payload = this.findNearCursor(head);
         const key = payload ? `${payload.line} ${payload.url}` : "";
         if (key === this.lastSuggested) return;
         this.lastSuggested = key;
         if (!payload || this.declined.has(payload.url) || isImage(payload.url)) return;
 
+        this.showSuggestion(payload);
+      }
+
+      private showSuggestion(payload: HoverConvertPayload, label?: string): void {
         this.payload = payload;
-        this.showPopover(true);
+        this.showPopover(true, label);
         this.hideTimer = window.setTimeout(() => this.hardHide(), SUGGEST_LIFETIME_MS);
+      }
+
+      /** On an empty line, offers a card for the link just copied. */
+      private async suggestCopied(head: number): Promise<void> {
+        const { state } = this.view;
+        const line = state.doc.lineAt(head);
+        if (!/^[ \t>]*$/.test(line.text) || this.isInCode(head)) return;
+
+        const url = await options.nextCopied();
+        // Reading takes a moment: the user may have gone on
+        if (url === null || this.view.state !== state || this.popover) return;
+        const ch = head - line.from;
+        this.showSuggestion(
+          { url, line: line.number - 1, fromCh: ch, toCh: ch },
+          url ? t("hover.copied", { host: hostOf(url) }) : t("hover.copiedUnknown")
+        );
       }
 
       /**
@@ -299,7 +324,7 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
         }
       }
 
-      private showPopover(isSuggestion = false): void {
+      private showPopover(isSuggestion = false, label?: string): void {
         if (!this.payload || (!isSuggestion && !this.activeSpan)) return;
         this.removePopover();
 
@@ -308,7 +333,7 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
           cls: "cards4links-hover-convert",
         });
         setIcon(button, "wand-2");
-        button.createSpan({ text: t(isSuggestion ? "hover.suggest" : "hover.convertButton") });
+        button.createSpan({ text: label ?? t(isSuggestion ? "hover.suggest" : "hover.convertButton") });
 
         button.addEventListener("mousedown", (e) => {
           e.preventDefault();

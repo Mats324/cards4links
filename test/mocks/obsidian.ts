@@ -2,7 +2,7 @@
 import { parse } from "yaml";
 import { vi } from "vitest";
 
-export const Platform = { isMobile: false };
+export const Platform = { isMobile: false, isIosApp: false };
 export class Plugin {}
 export class PluginSettingTab {}
 

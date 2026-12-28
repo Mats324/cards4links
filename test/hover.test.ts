@@ -11,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(doc: string, suggest = false) {
+function setup(doc: string, suggest = false, copied: string | null = null) {
   vi.useFakeTimers();
   Object.assign(Node.prototype, {
     instanceOf(this: Node, type: new () => Node) {
@@ -30,6 +30,7 @@ function setup(doc: string, suggest = false) {
         isSuggestOn: () => suggest,
         hoverLifetimeMs: () => 0,
         onConvert,
+        nextCopied: async () => copied,
       }),
     }),
   });
@@ -159,6 +160,45 @@ describe("suggestion at the cursor", () => {
     const { button, onConvert, view } = open(line, true);
     button()!.click();
     expect(onConvert).toHaveBeenCalledWith(expect.objectContaining({ url: "https://bbb.com" }));
+    view.destroy();
+  });
+});
+
+describe("suggestion for a copied link", () => {
+  async function open(marked: string, copied: string | null) {
+    const { view, onConvert } = setup(marked.replace("|", ""), true, copied);
+    vi.spyOn(view, "hasFocus", "get").mockReturnValue(true);
+    view.dispatch({ selection: { anchor: marked.indexOf("|") } });
+    await vi.advanceTimersByTimeAsync(700);
+    const button = view.dom.querySelector<HTMLElement>(".cards4links-hover-convert");
+    return { view, onConvert, button };
+  }
+
+  it.each(["text\n|\nend", "> [!note]\n> |\n\nend"])(
+    "is offered on an empty line: %j",
+    async (marked) => {
+      const { button, onConvert, view } = await open(marked, URL_TEXT);
+      expect(button?.textContent).toBe("Card from aaa.com?");
+      button!.click();
+      const ch = marked.includes(">") ? 2 : 0;
+      expect(onConvert).toHaveBeenCalledWith({ url: URL_TEXT, line: 1, fromCh: ch, toCh: ch });
+      view.destroy();
+    }
+  );
+
+  it.each([
+    ["text in the line", "text|", URL_TEXT],
+    ["a code block", "```\n|\n```", URL_TEXT],
+    ["nothing copied", "|", null],
+  ])("is not offered with %s", async (_, marked, copied) => {
+    const { button, view } = await open(marked, copied);
+    expect(button).toBeNull();
+    view.destroy();
+  });
+
+  it("does not name the site when it cannot be known", async () => {
+    const { button, view } = await open("|", "");
+    expect(button?.textContent).toBe("Card from the copied link?");
     view.destroy();
   });
 });

@@ -18,6 +18,7 @@ import { CardGenerator } from "./card-generator";
 import { CardEditModal } from "./card-edit-modal";
 import { CardProcessor, type CardServices } from "./card-processor";
 import { ConfirmModal } from "./confirm-modal";
+import { CopiedLink, readCopiedLink } from "./copied-link";
 import { achievementNotice, newAchievements } from "./achievements";
 import {
   deleteFiles,
@@ -71,6 +72,7 @@ export default class Cards4Links extends Plugin {
   settings!: Cards4LinksSettings;
   /** Redraws the blocks on screen, one function each. */
   private openCards = new Set<() => void>();
+  private copiedLink = new CopiedLink();
 
   setLanguage(lang: LanguageSetting): void {
     this.settings.language = lang;
@@ -92,8 +94,11 @@ export default class Cards4Links extends Plugin {
         onConvert: (payload) => {
           void this.convertHoveredUrl(payload);
         },
+        nextCopied: async () =>
+          this.settings.suggestCopied ? await this.copiedLink.next() : null,
       })
     );
+    this.watchClipboard();
 
     this.registerEditorExtension(quietUndoExtension());
 
@@ -369,7 +374,24 @@ export default class Cards4Links extends Plugin {
     );
   }
 
+  /** Notes when the clipboard may have changed, without reading it. */
+  private watchClipboard(): void {
+    const mark = () => this.copiedLink.markChanged();
+    this.registerDomEvent(window, "focus", mark);
+    this.registerDomEvent(document, "visibilitychange", mark);
+    this.registerDomEvent(document, "copy", mark);
+    this.registerDomEvent(document, "cut", mark);
+  }
+
   private async convertHoveredUrl(payload: HoverConvertPayload): Promise<void> {
+    if (!payload.url) {
+      const url = await readCopiedLink();
+      if (!url) {
+        new Notice(t("notice.noLinks"));
+        return;
+      }
+      payload = { ...payload, url };
+    }
     if (isImage(payload.url)) return;
     if (!navigator.onLine) return;
 
