@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { findCardBlocks } from "../src/card-block";
 import { FakeApp, FakeEditor, makePlugin } from "./mocks/fakes";
 import { TFile, notices, requestUrl } from "./mocks/obsidian";
 
@@ -179,4 +180,46 @@ it("replaces links selected in a callout, or puts them back as they were", async
   expect(text.split("\n").slice(0, -1).every((l) => l.startsWith("> "))).toBe(true);
   for (const url of [A, B]) failing.add(url);
   expect(await run("createCarousel", note)).toBe(note.replaceAll("|", ""));
+});
+
+describe("cards in lists", () => {
+  it.each([
+    ["- one\n- |https://aaa.com|\n- two", "  "],
+    ["1. one\n2. |https://aaa.com|\n3. two", "   "],
+    ["- [ ] see |https://aaa.com|\n- [ ] two", "  "],
+    ["- one\n\t- |https://aaa.com|\n- two", "\t  "],
+    ["> - one\n> - |https://aaa.com|\n> - two", ">   "],
+  ])("stay in their item: %j", async (note, indent) => {
+    const text = await run("enhanceSelected", note);
+    const lines = text.split("\n");
+    const open = lines.findIndex((l) => l.endsWith("```cardlink"));
+    const close = lines.findIndex((l, i) => i > open && l.endsWith("```"));
+    expect(lines.slice(open, close + 1).every((l) => l.startsWith(indent))).toBe(true);
+    expect(findCardBlocks(text)[0].source).toContain("url: https://aaa.com\ntitle:");
+    expect(lines.at(-1)).toBe(note.split("\n").at(-1));
+  });
+});
+
+describe("places where a card would break the note", () => {
+  const places = [
+    ["code", "```\n|https://aaa.com|\n```"],
+    ["properties", "---\nsource: |https://aaa.com|\n---\ntext"],
+    ["a table", "| a |\n| - |\n| https://aaa.com |"],
+    ["inline code", "see `|https://aaa.com|` now"],
+  ];
+
+  it.each(places)("commands refuse %s", async (_, marked) => {
+    const editor = new FakeEditor("");
+    editor.text = marked.includes("| a |") ? marked : marked.replaceAll("|", "");
+    editor.setCursor(editor.offsetToPos(editor.text.indexOf("https") + 2));
+    const before = editor.text;
+    await makePlugin(new FakeApp()).enhanceSelected(editor.asEditor());
+    expect(editor.text).toBe(before);
+    expect(notices.at(-1)).toContain("can't go inside");
+    expect(requestUrl).not.toHaveBeenCalled();
+  });
+
+  it("allows text next to inline code", async () => {
+    expect(await run("enhanceSelected", "`code` |https://aaa.com| `more`")).toContain("cardlink");
+  });
 });

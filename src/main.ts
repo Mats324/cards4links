@@ -33,6 +33,7 @@ import { hostOf } from "./card-view";
 import { isUrl, isImage, findLinks, hasOnlyLinks, LinkMatch } from "./utils";
 import {
   addMissingViews,
+  canHoldCard,
   findCardBlocks,
   formatCardBlock,
   joinSections,
@@ -314,6 +315,7 @@ export default class Cards4Links extends Plugin {
 
   /** Opens the card window; a link at the cursor is replaced by the card. */
   private openCardCreator(editor: Editor): void {
+    if (this.refusesCard(editor)) return;
     const text = EditorExtensions.getSelectedText(editor);
     const links = findLinks(text);
     const link = links.length === 1 ? links[0] : null;
@@ -342,7 +344,19 @@ export default class Cards4Links extends Plugin {
     }).open();
   }
 
+  /** Tells the user when a card at the cursor would break the note. */
+  private refusesCard(editor: Editor): boolean {
+    if (this.canHoldCard(editor)) return false;
+    new Notice(t("notice.noCardHere"));
+    return true;
+  }
+
+  private canHoldCard(editor: Editor): boolean {
+    return canHoldCard(editor.getValue(), editor.posToOffset(editor.getCursor("from")));
+  }
+
   private async enhanceSelected(editor: Editor): Promise<void> {
+    if (this.refusesCard(editor)) return;
     const text = EditorExtensions.getSelectedText(editor);
     const links = findLinks(text);
     if (links.length === 0) return;
@@ -408,6 +422,7 @@ export default class Cards4Links extends Plugin {
   }
 
   private async createCarousel(editor: Editor): Promise<void> {
+    if (this.refusesCard(editor)) return;
     const text = EditorExtensions.getSelectedText(editor);
     const links = findLinks(text);
 
@@ -429,7 +444,7 @@ export default class Cards4Links extends Plugin {
       return;
     }
 
-    if (!isUrl(clipboardText) || isImage(clipboardText)) {
+    if (!isUrl(clipboardText) || isImage(clipboardText) || !this.canHoldCard(editor)) {
       editor.replaceSelection(clipboardText);
       return;
     }
@@ -450,6 +465,7 @@ export default class Cards4Links extends Plugin {
     const clipboardText = evt.clipboardData.getData("text/plain");
     if (!clipboardText) return;
     if (!isUrl(clipboardText) || isImage(clipboardText)) return;
+    if (!this.canHoldCard(editor)) return;
 
     evt.stopPropagation();
     evt.preventDefault();
@@ -610,6 +626,7 @@ export default class Cards4Links extends Plugin {
   }
 
   private openRaindropSearch(editor: Editor): void {
+    if (this.refusesCard(editor)) return;
     const client = this.getRaindrop();
     if (!client) {
       new Notice(t("raindrop.noToken"));

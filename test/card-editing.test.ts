@@ -174,3 +174,25 @@ describe("writing without moving the page", () => {
     expect(press.defaultPrevented).toBe(true);
   });
 });
+
+describe("cards whose source comes with the indent of a list", () => {
+  const indent = (source: string, by: string) =>
+    source.split("\n").map((l) => by + l).join("\n");
+
+  it.each(["  ", "\t", "   "])("stay valid when edited, indent %j", async (by) => {
+    const group = `${card}\n---\n${card}`;
+    for (const source of [card, group]) {
+      const app = new FakeApp();
+      const editor = (app.editor = new FakeEditor(
+        `- one\n- see\n${fenced(source, by)}\n- two`
+      ));
+      const { root } = await renderCard(app, indent(source, by));
+      root.querySelector<HTMLElement>(".cards4links-watch-toggle")!.click();
+      const edited = source.replace("false", "true");
+      expect(editor.text).toBe(`- one\n- see\n${fenced(edited, by)}\n- two`);
+      expect(root.querySelectorAll(".cards4links-container")).toHaveLength(
+        source === card ? 1 : 2
+      );
+    }
+  });
+});

@@ -76,9 +76,31 @@ function scanFences(text: string): Fence[] {
   return fences;
 }
 
-/** Ranges of all fenced code blocks, cardlink or not. */
-export function findCodeRanges(text: string): { start: number; end: number }[] {
-  return scanFences(text).map(({ start, end }) => ({ start, end }));
+/** Where a card would break the note: code blocks and note properties. */
+export function findClosedRanges(text: string): { start: number; end: number }[] {
+  const properties = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)/.exec(text);
+  const ranges = scanFences(text).map(({ start, end }) => ({ start, end }));
+  return properties ? [{ start: 0, end: properties[0].length }, ...ranges] : ranges;
+}
+
+/** Same for a position in a line: table rows and inline code. */
+export function isClosedLine(line: string, ch: number): boolean {
+  if (/^[ \t>]*\|/.test(line)) return true;
+  for (const code of line.matchAll(/(`+)(?!`).*?[^`]?\1(?!`)/g)) {
+    const start = code.index ?? 0;
+    if (ch > start && ch < start + code[0].length) return true;
+  }
+  return false;
+}
+
+export function canHoldCard(text: string, pos: number): boolean {
+  const start = text.lastIndexOf("\n", pos - 1) + 1;
+  const end = text.indexOf("\n", pos);
+  const line = text.slice(start, end < 0 ? text.length : end);
+  return (
+    !isClosedLine(line, pos - start) &&
+    !findClosedRanges(text).some((r) => pos >= r.start && pos <= r.end)
+  );
 }
 
 /** Finds every cardlink block, including those inside callouts and lists. */
@@ -127,6 +149,18 @@ export function isSameSource(a: string, b: string): boolean {
   const normalize = (s: string) =>
     s.split(/\r?\n/).map((line) => line.trim()).join("\n").trim();
   return normalize(a) === normalize(b);
+}
+
+/** Removes the indent all lines share, as for a block in a list item. */
+export function dedent(source: string): string {
+  const lines = source.split("\n");
+  const indents = lines
+    .filter((line) => line.trim())
+    .map((line) => /^[ \t]*/.exec(line)?.[0].length ?? 0);
+  const shared = Math.min(...indents);
+  return indents.length > 0 && shared > 0
+    ? lines.map((line) => line.slice(shared)).join("\n")
+    : source;
 }
 
 export function splitSections(source: string): string[] {

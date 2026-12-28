@@ -11,17 +11,22 @@ import { getCacheFolderPath, hashUrl, storeImage } from "./image-cache";
 const MAX_PARALLEL_FETCHES = 5;
 
 /**
- * Fits a new block in the line it goes to. In a quote or callout the ">" is
- * repeated on each line, otherwise the card would end up outside.
+ * Fits a new block in the line it goes to. Each line repeats the ">" of a quote
+ * or callout and the indent of a list item: otherwise the card would end up
+ * outside, and break the list in two.
  */
 function fitBlock(block: string, lineStart: string): string {
-  const prefix = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)?.[0];
+  const quote = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)?.[0] ?? "";
+  const rest = lineStart.slice(quote.length);
+  const item = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?/.exec(rest)?.[0] ?? "";
+  const prefix = (quote && `${quote.trimEnd()} `) + item.replace(/[^\t]/g, " ");
   if (!prefix) return block;
-  const isLineEmpty = lineStart.trimEnd() === prefix.trimEnd();
+
+  const isLineEmpty = rest.trim() === "" && quote !== "";
   const lines = (isLineEmpty ? block.trimStart() : block).split("\n");
   // Markdown wants a space after ">", which may be missing on this line
   const glue = isLineEmpty && !/\s$/.test(lineStart) ? " " : "";
-  return glue + lines.join(`\n${prefix.trimEnd()} `);
+  return glue + lines.join(`\n${prefix}`);
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();

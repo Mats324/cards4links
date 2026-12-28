@@ -208,6 +208,7 @@ var en = {
   "hover.copiedUnknown": "Card from the copied link?",
   "settings.suggestCopied": "Suggest cards for copied links",
   "settings.suggestCopiedDesc": "After you copy a link, offer a card when the cursor is on an empty line. The clipboard is read on this device only, to look for a link; nothing is stored or sent.",
+  "notice.noCardHere": "Cards4Links: a card can't go inside code, a table or the note properties",
   "aria.carousel": "Card carousel",
   "aria.carouselRoledescription": "carousel",
   "aria.slideRoledescription": "slide",
@@ -434,6 +435,7 @@ var it = {
   "hover.copiedUnknown": "Card dal link copiato?",
   "settings.suggestCopied": "Suggerisci card per i link copiati",
   "settings.suggestCopiedDesc": "Dopo aver copiato un link, propone una card quando il cursore \xE8 su una riga vuota. Gli appunti vengono letti solo su questo dispositivo, per cercare un link: nulla viene salvato o inviato.",
+  "notice.noCardHere": "Cards4Links: una card non pu\xF2 stare in un blocco di codice, in una tabella o nelle propriet\xE0 della nota",
   "aria.carousel": "Carosello di card",
   "aria.carouselRoledescription": "carosello",
   "aria.slideRoledescription": "slide",
@@ -1753,8 +1755,25 @@ function scanFences(text) {
   }
   return fences;
 }
-function findCodeRanges(text) {
-  return scanFences(text).map(({ start, end }) => ({ start, end }));
+function findClosedRanges(text) {
+  const properties = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)/.exec(text);
+  const ranges = scanFences(text).map(({ start, end }) => ({ start, end }));
+  return properties ? [{ start: 0, end: properties[0].length }, ...ranges] : ranges;
+}
+function isClosedLine(line, ch) {
+  var _a;
+  if (/^[ \t>]*\|/.test(line)) return true;
+  for (const code of line.matchAll(/(`+)(?!`).*?[^`]?\1(?!`)/g)) {
+    const start = (_a = code.index) != null ? _a : 0;
+    if (ch > start && ch < start + code[0].length) return true;
+  }
+  return false;
+}
+function canHoldCard(text, pos) {
+  const start = text.lastIndexOf("\n", pos - 1) + 1;
+  const end = text.indexOf("\n", pos);
+  const line = text.slice(start, end < 0 ? text.length : end);
+  return !isClosedLine(line, pos - start) && !findClosedRanges(text).some((r) => pos >= r.start && pos <= r.end);
 }
 function findCardBlocks(text) {
   return scanFences(text).filter((f) => f.closed && f.info === "cardlink").map(({ start, end, prefix, fence, lines }) => ({
@@ -1782,6 +1801,15 @@ function formatCardBlock(block, source) {
 function isSameSource(a, b) {
   const normalize = (s) => s.split(/\r?\n/).map((line) => line.trim()).join("\n").trim();
   return normalize(a) === normalize(b);
+}
+function dedent(source) {
+  const lines = source.split("\n");
+  const indents = lines.filter((line) => line.trim()).map((line) => {
+    var _a, _b;
+    return (_b = (_a = /^[ \t]*/.exec(line)) == null ? void 0 : _a[0].length) != null ? _b : 0;
+  });
+  const shared = Math.min(...indents);
+  return indents.length > 0 && shared > 0 ? lines.map((line) => line.slice(shared)).join("\n") : source;
 }
 function splitSections(source) {
   const sections = source.split(sectionSeparatorRegex).map((s) => s.trim());
@@ -1830,14 +1858,17 @@ function addMissingViews(source, defaultView) {
 // src/card-generator.ts
 var MAX_PARALLEL_FETCHES = 5;
 function fitBlock(block, lineStart) {
-  var _a;
-  const prefix = (_a = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)) == null ? void 0 : _a[0];
+  var _a, _b, _c, _d;
+  const quote = (_b = (_a = /^(?:[ \t]*>)+[ \t]?/.exec(lineStart)) == null ? void 0 : _a[0]) != null ? _b : "";
+  const rest = lineStart.slice(quote.length);
+  const item = (_d = (_c = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?/.exec(rest)) == null ? void 0 : _c[0]) != null ? _d : "";
+  const prefix = (quote && `${quote.trimEnd()} `) + item.replace(/[^\t]/g, " ");
   if (!prefix) return block;
-  const isLineEmpty = lineStart.trimEnd() === prefix.trimEnd();
+  const isLineEmpty = rest.trim() === "" && quote !== "";
   const lines = (isLineEmpty ? block.trimStart() : block).split("\n");
   const glue = isLineEmpty && !/\s$/.test(lineStart) ? " " : "";
   return glue + lines.join(`
-${prefix.trimEnd()} `);
+${prefix}`);
 }
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 var CardGenerator = class {
@@ -2574,8 +2605,8 @@ var CardProcessor = class {
   }
   run(source, el, getSection) {
     if (getSection) this.getSection = getSection;
-    this.source = source;
-    this.sections = splitSections(source);
+    this.source = dedent(source);
+    this.sections = splitSections(this.source);
     this.el = el;
     this.draw(el);
   }
@@ -3204,11 +3235,6 @@ function payloadRange(doc, payload) {
   const to = Math.max(from, Math.min(line.from + payload.toCh, line.to));
   return { from, to };
 }
-function findClosedRanges(text) {
-  const properties = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)/.exec(text);
-  const ranges = findCodeRanges(text);
-  return properties ? [{ start: 0, end: properties[0].length }, ...ranges] : ranges;
-}
 function cardPromptExtension(options) {
   return import_view.ViewPlugin.fromClass(
     class HoverEnhancePlugin {
@@ -3288,7 +3314,7 @@ function cardPromptExtension(options) {
         return __async(this, null, function* () {
           const { state } = this.view;
           const line = state.doc.lineAt(head);
-          if (!/^[ \t>]*$/.test(line.text) || this.isInCode(head)) return;
+          if (!/^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]*)?)?$/.test(line.text) || this.isInCode(head)) return;
           const url = yield options.nextCopied();
           if (url === null || this.view.state !== state || this.popover) return;
           const ch = head - line.from;
@@ -3377,7 +3403,7 @@ function cardPromptExtension(options) {
         if (this.isInCode(pos)) return null;
         const line = this.view.state.doc.lineAt(pos);
         const { text } = line;
-        if (/^[ \t>]*\|/.test(text) || text.includes("[Fetching Data#")) return null;
+        if (isClosedLine(text, pos - line.from) || text.includes("[Fetching Data#")) return null;
         for (const match of text.matchAll(linkLineRegex)) {
           const start = (_a = match.index) != null ? _a : 0;
           const end = start + match[0].length;
@@ -3632,6 +3658,7 @@ var Cards4Links = class extends import_obsidian16.Plugin {
       const clipboardText = evt.clipboardData.getData("text/plain");
       if (!clipboardText) return;
       if (!isUrl(clipboardText) || isImage(clipboardText)) return;
+      if (!this.canHoldCard(editor)) return;
       evt.stopPropagation();
       evt.preventDefault();
       const generator = this.makeGenerator(editor);
@@ -3884,6 +3911,7 @@ var Cards4Links = class extends import_obsidian16.Plugin {
   /** Opens the card window; a link at the cursor is replaced by the card. */
   openCardCreator(editor) {
     var _a;
+    if (this.refusesCard(editor)) return;
     const text = EditorExtensions.getSelectedText(editor);
     const links = findLinks(text);
     const link = links.length === 1 ? links[0] : null;
@@ -3910,8 +3938,18 @@ var Cards4Links = class extends import_obsidian16.Plugin {
       })
     }).open();
   }
+  /** Tells the user when a card at the cursor would break the note. */
+  refusesCard(editor) {
+    if (this.canHoldCard(editor)) return false;
+    new import_obsidian16.Notice(t("notice.noCardHere"));
+    return true;
+  }
+  canHoldCard(editor) {
+    return canHoldCard(editor.getValue(), editor.posToOffset(editor.getCursor("from")));
+  }
   enhanceSelected(editor) {
     return __async(this, null, function* () {
+      if (this.refusesCard(editor)) return;
       const text = EditorExtensions.getSelectedText(editor);
       const links = findLinks(text);
       if (links.length === 0) return;
@@ -3972,6 +4010,7 @@ var Cards4Links = class extends import_obsidian16.Plugin {
   }
   createCarousel(editor) {
     return __async(this, null, function* () {
+      if (this.refusesCard(editor)) return;
       const text = EditorExtensions.getSelectedText(editor);
       const links = findLinks(text);
       if (links.length < 2) {
@@ -3990,7 +4029,7 @@ var Cards4Links = class extends import_obsidian16.Plugin {
         editor.replaceSelection(clipboardText);
         return;
       }
-      if (!isUrl(clipboardText) || isImage(clipboardText)) {
+      if (!isUrl(clipboardText) || isImage(clipboardText) || !this.canHoldCard(editor)) {
         editor.replaceSelection(clipboardText);
         return;
       }
@@ -4091,6 +4130,7 @@ var Cards4Links = class extends import_obsidian16.Plugin {
     });
   }
   openRaindropSearch(editor) {
+    if (this.refusesCard(editor)) return;
     const client = this.getRaindrop();
     if (!client) {
       new import_obsidian16.Notice(t("raindrop.noToken"));

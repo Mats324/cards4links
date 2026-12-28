@@ -14,6 +14,7 @@ import {
   appendSections,
   findRenderedBlock,
   CardField,
+  dedent,
   formatCardBlock,
   groupView,
   isSameSource,
@@ -117,8 +118,9 @@ export class CardProcessor {
     getSection?: () => MarkdownSectionInformation | null
   ): void {
     if (getSection) this.getSection = getSection;
-    this.source = source;
-    this.sections = splitSections(source);
+    // Live Preview passes the block of a list item with its indent
+    this.source = dedent(source);
+    this.sections = splitSections(this.source);
     this.el = el;
     this.draw(el);
   }

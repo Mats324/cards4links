@@ -10,7 +10,7 @@ import {
 } from "@codemirror/view";
 import { Platform, setIcon } from "obsidian";
 import { extractUrlFromLink, findBareUrls, findLinks, isImage, lineUrlRegex, linkLineRegex } from "./utils";
-import { findCodeRanges } from "./card-block";
+import { findClosedRanges, isClosedLine } from "./card-block";
 import { hostOf } from "./card-view";
 import { t } from "./i18n";
 
@@ -55,13 +55,6 @@ export function payloadRange(
   const from = Math.min(line.from + payload.fromCh, line.to);
   const to = Math.max(from, Math.min(line.from + payload.toCh, line.to));
   return { from, to };
-}
-
-/** Where a card would break the note: code blocks and note properties. */
-function findClosedRanges(text: string): { start: number; end: number }[] {
-  const properties = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)/.exec(text);
-  const ranges = findCodeRanges(text);
-  return properties ? [{ start: 0, end: properties[0].length }, ...ranges] : ranges;
 }
 
 /**
@@ -154,7 +147,7 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
       private async suggestCopied(head: number): Promise<void> {
         const { state } = this.view;
         const line = state.doc.lineAt(head);
-        if (!/^[ \t>]*$/.test(line.text) || this.isInCode(head)) return;
+        if (!/^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]*)?)?$/.test(line.text) || this.isInCode(head)) return;
 
         const url = await options.nextCopied();
         // Reading takes a moment: the user may have gone on
@@ -262,8 +255,7 @@ export function cardPromptExtension(options: CardPromptOptions): Extension {
         if (this.isInCode(pos)) return null;
         const line = this.view.state.doc.lineAt(pos);
         const { text } = line;
-        // A card takes several lines: in a table it would break the row
-        if (/^[ \t>]*\|/.test(text) || text.includes("[Fetching Data#")) return null;
+        if (isClosedLine(text, pos - line.from) || text.includes("[Fetching Data#")) return null;
 
         for (const match of text.matchAll(linkLineRegex)) {
           const start = match.index ?? 0;
